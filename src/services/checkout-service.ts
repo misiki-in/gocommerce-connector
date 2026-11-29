@@ -327,12 +327,16 @@ export class CheckoutService extends BaseService {
 			}
 			// In the body, so the shopper's email and PIN code are not written into
 			// every proxy's access log on the way. An engine from before the POST
-			// form answers 405, and is asked the old way.
+			// form is asked the old way: it reads the POST as a payment method
+			// named "quote" (404), or an API-only one refuses the method (405).
 			let quote: CheckoutQuote
 			try {
 				quote = await this.data<CheckoutQuote>('/api/checkout/quote', { method: 'POST', body: fields })
 			} catch (err) {
-				if (!(err instanceof GoCommerceError && err.status === 405)) throw err
+				const older =
+					err instanceof GoCommerceError &&
+					(err.status === 405 || (err.status === 404 && (err.message.includes('payment method named "quote"') || err.message.startsWith('no route for '))))
+				if (!older) throw err
 				const { pickup, ...rest } = fields
 				quote = await this.data<CheckoutQuote>('/api/checkout/quote', { query: { ...rest, ...(pickup ? { pickup: '1' } : {}) } })
 			}
