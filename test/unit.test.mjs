@@ -3880,7 +3880,8 @@ test('a quote goes in the body, and an engine from before the POST form is asked
 		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
 		if (u.pathname === '/api/checkout/quote') {
 			seen.push({ method: init?.method ?? 'GET', search: u.search, body: init?.body })
-			if (init?.method === 'POST') return Response.json({ error: { code: 'method_not_allowed', message: 'POST is not allowed' } }, { status: 405 })
+			// How a hosted engine before the POST form answers it: as a payment method named "quote".
+			if (init?.method === 'POST') return Response.json({ error: { code: 'not_found', message: 'no payment method named "quote"' } }, { status: 404 })
 			return Response.json({ data: figures })
 		}
 		return Response.json({ data: [] })
