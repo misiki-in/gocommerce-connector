@@ -4767,7 +4767,7 @@ test('a replacement request goes as the signed-in shopper, photos and all, and r
 		assert.equal(sent.init.body.get('lines'), '[{"order_line_id":31,"quantity":1}]')
 		assert.equal(sent.init.body.get('description'), 'Cracked')
 		assert.equal(sent.init.body.getAll('photos').length, 1)
-		assert.deepEqual(got.lines, [{ lineId: '31', qty: 1, title: 'Lamp' }])
+		assert.deepEqual(got.lines, [{ lineId: '31', qty: 1, title: 'Lamp', exchangeLabel: null }])
 		assert.deepEqual(got.photos, ['http://engine.test/media/stores/s1/ab.jpg'])
 		assert.equal(got.replacementOrderNo, 'GC-000071')
 
@@ -4775,6 +4775,15 @@ test('a replacement request goes as the signed-in shopper, photos and all, and r
 		assert.equal(offer.openUntil, '2026-12-01T00:00:00Z')
 		assert.equal(offer.requests[0].status, 'approved')
 		assert.equal(m.toReplacementOffer(null), null)
+		assert.deepEqual(offer.exchange, {}, 'a store that takes no exchanges offers none')
+
+		// An exchange (D383): the choices per line, and the chosen variant sent with the line.
+		const ex = m.toReplacementOffer({ open_until: null, max_photos: 5, requests: [], exchange: { 31: [{ variant_id: 8, label: 'M' }] } })
+		assert.deepEqual(ex.exchange, { 31: [{ variantId: '8', label: 'M' }] })
+		await svc.requestReplacement({ orderNo: 'GC-000070', kind: 'exchange', lines: [{ lineId: '31', qty: 1, variantId: '8' }], description: 'Too small' })
+		assert.equal(sent.init.body.get('kind'), 'exchange')
+		assert.equal(sent.init.body.get('lines'), '[{"order_line_id":31,"quantity":1,"exchange_variant_id":8}]')
+		assert.equal(m.toReplacementRequest({ ...request, kind: 'exchange', lines: [{ order_line_id: 31, quantity: 1, title: 'Lamp', exchange_label: 'M' }] }).lines[0].exchangeLabel, 'M')
 
 		// A return reads as returned once the store records it back (D355).
 		assert.equal(got.returned, false)

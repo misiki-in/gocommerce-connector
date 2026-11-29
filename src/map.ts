@@ -869,7 +869,13 @@ export function toReplacementRequest(r: ReplacementRequest) {
 		id: str(r.id),
 		kind: r.kind,
 		status: r.status,
-		lines: arr(r.lines).map((l) => ({ lineId: str(l.order_line_id), qty: l.quantity, title: l.title ?? '' })),
+		lines: arr(r.lines).map((l) => ({
+			lineId: str(l.order_line_id),
+			qty: l.quantity,
+			title: l.title ?? '',
+			/** An exchange's chosen size or colour, such as "M" (D383). */
+			exchangeLabel: l.exchange_label || null,
+		})),
 		description: r.description,
 		photos: arr(r.photos).map((p) => mediaUrl(p) ?? p),
 		rejectReason: r.reject_reason || null,
@@ -890,6 +896,13 @@ export function toReplacementOffer(o: ReplacementOffer | null | undefined) {
 		replacementOnly: !!o.replacement_only,
 		maxPhotos: o.max_photos || 5,
 		requests: arr(o.requests).map(toReplacementRequest),
+		/** By `lineItems[].id`, what each line can be exchanged for. Empty when the store takes no exchanges (D383). */
+		exchange: Object.fromEntries(
+			Object.entries(o.exchange ?? {}).map(([lineId, opts]) => [
+				lineId,
+				arr(opts).map((v) => ({ variantId: str(v.variant_id), label: v.label })),
+			]),
+		) as Record<string, { variantId: string; label: string }[]>,
 	}
 }
 

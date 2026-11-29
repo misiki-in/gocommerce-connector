@@ -357,13 +357,15 @@ export type ReplacementOffer = {
 	replacement_only: boolean
 	max_photos: number
 	requests: ReplacementRequest[] | null
+	/** By order line id, the same-price, in-stock variants a line can be exchanged for (D383). Absent when the store takes no exchanges. */
+	exchange?: Record<string, { variant_id: number; label: string }[]> | null
 }
 
 export type ReplacementRequest = {
 	id: number
-	kind: 'replacement' | 'return'
+	kind: 'replacement' | 'return' | 'exchange'
 	status: 'pending' | 'approved' | 'rejected'
-	lines: { order_line_id: number; quantity: number; title?: string }[]
+	lines: { order_line_id: number; quantity: number; title?: string; exchange_variant_id?: number; exchange_label?: string }[]
 	description: string
 	photos: string[] | null
 	reject_reason?: string
