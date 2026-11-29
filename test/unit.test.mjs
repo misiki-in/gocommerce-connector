@@ -4917,3 +4917,66 @@ test('a pre-order ships-from day reaches the variant, the bag line and the order
 	})
 	assert.equal(o.lineItems[0].shipsFrom, '2026-12-18')
 })
+
+// connect.sid carries the session token, so a storefront can check it with the engine
+// (svelte-commerce's sign-in wall); signing out still clears it.
+test('connect.sid holds the session token after sign-in, Secure only on https, and goes on sign-out', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const browser = (protocol) => {
+		const local = {}
+		const jar = new Map()
+		const lines = []
+		globalThis.window = {
+			location: { origin: `${protocol}//storefront.test`, hostname: 'storefront.test', protocol },
+			localStorage: {
+				getItem: (k) => local[k] ?? null,
+				setItem: (k, v) => void (local[k] = String(v)),
+				removeItem: (k) => void delete local[k],
+			},
+		}
+		globalThis.document = {
+			get cookie() {
+				return [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
+			},
+			set cookie(line) {
+				lines.push(line)
+				const [pair, ...attrs] = line.split(';')
+				const at = pair.indexOf('=')
+				const name = pair.slice(0, at).trim()
+				if (attrs.some((a) => /expires=Thu, 01 Jan 1970/i.test(a))) jar.delete(name)
+				else jar.set(name, pair.slice(at + 1).trim())
+			},
+		}
+		return { local, jar, sidLine: () => lines.filter((l) => l.startsWith('connect.sid=')).at(-1) }
+	}
+	const engine = async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/x/identity/login')
+			return Response.json({ data: { token: 'sess_A1', expires_at: '2099-01-01T00:00:00Z', record: { id: 9, email: 'ada@example.com', name: 'Ada' } } })
+		if (path === '/x/identity/logout') return new Response(null, { status: 204 })
+		return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+	}
+	const users = () => new m.UserService(engine)
+	try {
+		const http = browser('http:')
+		await users().login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(http.jar.get('connect.sid'), 'sess_A1', 'the token, not a marker')
+		assert.equal(http.local.gocommerce_token, 'sess_A1', 'localStorage still holds it')
+		assert.match(http.sidLine(), /; path=\/;/)
+		assert.match(http.sidLine(), /; samesite=lax/)
+		assert.doesNotMatch(http.sidLine(), /secure/i, 'no Secure on http, or the browser drops the cookie')
+
+		await users().logout()
+		assert.ok(!http.jar.has('connect.sid'), 'signing out clears it')
+		assert.ok(!http.jar.has('me'))
+		assert.equal(http.local.gocommerce_token, undefined)
+
+		const https = browser('https:')
+		await users().login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(https.jar.get('connect.sid'), 'sess_A1')
+		assert.match(https.sidLine(), /; samesite=lax; secure$/)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+	}
+})
