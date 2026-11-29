@@ -64,9 +64,11 @@ function readJSON<T>(key: string): T | null {
 
 const YEAR = 60 * 60 * 24 * 365
 
-function setCookie(name: string, value: string, maxAge = YEAR): void {
+// `secure` marks the cookie Secure when the page is on https (on http the browser would drop it).
+function setCookie(name: string, value: string, maxAge = YEAR, secure = false): void {
 	if (!inBrowser()) return
-	document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax`
+	const https = secure && window.location?.protocol === 'https:' ? '; secure' : ''
+	document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax${https}`
 }
 
 function clearCookie(name: string): void {
@@ -118,16 +120,22 @@ export type Me = ReturnType<typeof toMe>
 
 /**
  * Signs this browser in: the token for the engine, the two cookies for the
- * storefront. `connect.sid` carries no secret — the storefront's server only
- * checks that it exists — so it holds a marker rather than the token, which
- * would otherwise ride along on every request to the storefront's origin.
+ * storefront. `connect.sid` carries the session token itself: a store with
+ * its sign-in wall on has the storefront's server check it with the engine
+ * (`GET /x/identity/me`), and a storefront that only checks the cookie exists
+ * is satisfied by any value. Secure on https, since it is a credential. The
+ * token also stays in localStorage, which is what every engine call reads.
+ *
+ * Sessions started by 0.57.0 and earlier hold the marker `gocommerce` here;
+ * the storefront swaps it for the localStorage token (its carrySessionToken).
+ * That path is kept for compatibility and can go in a later release.
  */
 export function startSession(auth: AuthResponse): Me {
 	writeLocal(TOKEN, auth.token)
 	const me = toMe(auth.record)
 	const expires = Math.max(60, Math.floor((Date.parse(auth.expires_at) - Date.now()) / 1000)) || YEAR
 	setCookie('me', encodeURIComponent(JSON.stringify(me)), expires)
-	setCookie('connect.sid', 'gocommerce', expires)
+	setCookie('connect.sid', encodeURIComponent(auth.token), expires, true)
 	return me
 }
 
