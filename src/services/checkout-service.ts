@@ -315,18 +315,27 @@ export class CheckoutService extends BaseService {
 		const { extras, email, address } = await this.storedCheckout(id)
 		const code = method.toLowerCase() === 'paypal' ? await this.redirectGateway() : method.toLowerCase()
 		try {
-			const quote = await this.data<CheckoutQuote>('/api/checkout/quote', {
-				query: {
-					cart: id,
-					country: address?.country || undefined,
-					state: address?.state,
-					postcode: address?.postal_code || undefined,
-					...(extras.pickup ? { pickup: '1' } : {}),
-					shipping_rate_id: (!extras.pickup && extras.shippingRateId) || undefined,
-					method: code || undefined,
-					email: email || undefined,
-				},
-			})
+			const fields = {
+				cart: id,
+				country: address?.country || undefined,
+				state: address?.state || undefined,
+				postcode: address?.postal_code || undefined,
+				pickup: extras.pickup ? true : undefined,
+				shipping_rate_id: !extras.pickup && extras.shippingRateId ? Number(extras.shippingRateId) : undefined,
+				method: code || undefined,
+				email: email || undefined,
+			}
+			// In the body, so the shopper's email and PIN code are not written into
+			// every proxy's access log on the way. An engine from before the POST
+			// form answers 405, and is asked the old way.
+			let quote: CheckoutQuote
+			try {
+				quote = await this.data<CheckoutQuote>('/api/checkout/quote', { method: 'POST', body: fields })
+			} catch (err) {
+				if (!(err instanceof GoCommerceError && err.status === 405)) throw err
+				const { pickup, ...rest } = fields
+				quote = await this.data<CheckoutQuote>('/api/checkout/quote', { query: { ...rest, ...(pickup ? { pickup: '1' } : {}) } })
+			}
 			return toCheckoutQuote(quote)
 		} catch (err) {
 			if (err instanceof GoCommerceError && (err.status === 405 || (err.status === 404 && err.message.startsWith('no route for ')))) {

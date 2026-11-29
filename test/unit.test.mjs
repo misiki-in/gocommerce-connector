@@ -3560,7 +3560,7 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 		const u = new URL(String(url))
 		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
 		if (u.pathname === '/api/checkout/quote') {
-			asked.push(Object.fromEntries(u.searchParams))
+			asked.push(init?.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams))
 			return Response.json({
 				data: {
 					subtotal: inr(100000),
@@ -3596,11 +3596,11 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 			partialCod: null,
 			total: 1151.19,
 		})
-		assert.deepEqual(asked[0], { cart: 'cart_q', country: 'IN', state: 'Maharashtra', postcode: '411001', shipping_rate_id: '7', method: 'cod', email: 'asha@example.com' })
+		assert.deepEqual(asked[0], { cart: 'cart_q', country: 'IN', state: 'Maharashtra', postcode: '411001', shipping_rate_id: 7, method: 'cod', email: 'asha@example.com' })
 
 		await svc.checkoutCOD({ cartId: 'cart_q' })
 		assert.deepEqual(
-			{ cart: placed.cart_id, country: placed.address.country, state: placed.address.state, postcode: placed.address.postal_code, shipping_rate_id: String(placed.shipping_rate_id), method: 'cod', email: placed.email },
+			{ cart: placed.cart_id, country: placed.address.country, state: placed.address.state, postcode: placed.address.postal_code, shipping_rate_id: placed.shipping_rate_id, method: 'cod', email: placed.email },
 			asked[0],
 			'the order is placed with exactly what was quoted',
 		)
@@ -3660,7 +3660,7 @@ test('a pickup checkout needs no street: it is quoted and placed with pickup, th
 		const u = new URL(String(url))
 		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
 		if (u.pathname === '/api/checkout/quote') {
-			asked.push(Object.fromEntries(u.searchParams))
+			asked.push(init?.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams))
 			return Response.json({ data: { subtotal: inr(25000), shipping: inr(0), shipping_method: 'Pickup from the shop', discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), total: inr(25000) } })
 		}
 		if (u.pathname === '/api/checkout/cod') {
@@ -3675,7 +3675,7 @@ test('a pickup checkout needs no street: it is quoted and placed with pickup, th
 	try {
 		const quote = await svc.getQuote({ method: 'COD' })
 		assert.equal(quote.shippingCharges, 0)
-		assert.deepEqual(asked[0], { cart: 'cart_q', pickup: '1', method: 'cod', email: 'asha@example.com' })
+		assert.deepEqual(asked[0], { cart: 'cart_q', pickup: true, method: 'cod', email: 'asha@example.com' })
 
 		await assert.rejects(svc.checkoutCOD({ cartId: 'cart_q' }), (err) => err.code === 'below_minimum_order' && err.message.startsWith('The minimum order is ₹200.'))
 		await svc.checkoutCOD({ cartId: 'cart_q' })
@@ -3738,14 +3738,14 @@ test('pickup, a minimum order, a pause and checkout questions reach the store re
 test('a quote with no method chosen is a preview, and PAYPAL is quoted as the store’s hosted-page gateway', async () => {
 	quoteBrowser({ shippingAddress: shopper.shippingAddress })
 	const asked = []
-	const svc = new m.CheckoutService(async (url) => {
+	const svc = new m.CheckoutService(async (url, init) => {
 		const u = new URL(String(url))
 		if (u.pathname === '/api/carts/cart_q') return quoteCart('cart@example.com')
 		if (u.pathname === '/api/checkout') {
 			return Response.json({ data: { payment_methods: ['cod', 'paddle'], methods: [{ code: 'cod', name: 'Cash on delivery' }, { code: 'paddle', name: 'Card' }], currency: 'INR' } })
 		}
 		if (u.pathname === '/api/checkout/quote') {
-			asked.push(Object.fromEntries(u.searchParams))
+			asked.push(init?.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams))
 			return Response.json({ data: { subtotal: inr(25000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), total: inr(25000) } })
 		}
 		return Response.json({ data: [] })
@@ -3869,6 +3869,29 @@ test('an engine before the quote has nothing to quote, while an unknown cart on 
 	} finally {
 		leaveBrowser()
 	}
+})
+
+test('a quote goes in the body, and an engine from before the POST form is asked the old way', async () => {
+	quoteBrowser(shopper)
+	const seen = []
+	const figures = { subtotal: inr(100000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), total: inr(100000) }
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/quote') {
+			seen.push({ method: init?.method ?? 'GET', search: u.search, body: init?.body })
+			if (init?.method === 'POST') return Response.json({ error: { code: 'method_not_allowed', message: 'POST is not allowed' } }, { status: 405 })
+			return Response.json({ data: figures })
+		}
+		return Response.json({ data: [] })
+	})
+	const quote = await svc.getQuote({ method: 'COD' })
+	assert.equal(quote.total, 1000)
+	assert.equal(seen[0].method, 'POST')
+	assert.equal(seen[0].search, '', 'nothing about the shopper in the address')
+	assert.equal(JSON.parse(seen[0].body).email, 'asha@example.com')
+	assert.equal(seen[1].method, 'GET')
+	assert.match(seen[1].search, /email=asha%40example\.com/)
 })
 
 test('an API-only engine before the quote refuses the method, and quotes nothing too', async () => {
@@ -4549,10 +4572,10 @@ test('delivery options are asked for with the address PIN code, so a zone limite
 	}
 	globalThis.document = { cookie: '' }
 	const asked = []
-	const fetcher = async (url) => {
+	const fetcher = async (url, init) => {
 		const u = new URL(String(url))
 		if (u.pathname === '/api/checkout/rates') {
-			asked.push(Object.fromEntries(u.searchParams))
+			asked.push(init?.method === 'POST' ? JSON.parse(init.body) : Object.fromEntries(u.searchParams))
 			return Response.json({ data: { currency: 'INR', rates: [{ rate_id: 9, name: 'Local', price: money(0, 'INR'), zone_id: 1 }] } })
 		}
 		if (u.pathname === '/api/carts/pin') {
@@ -4620,10 +4643,10 @@ test('a part-paid quote and order carry the split; an unavailable basket is chec
 
 	quoteBrowser(shopper)
 	const asked = []
-	const svc = new m.CheckoutService(async (url) => {
+	const svc = new m.CheckoutService(async (url, init) => {
 		const u = new URL(String(url))
 		if (u.pathname === '/api/carts/cart_q') return quoteCart('asha@example.com')
-		asked.push(u.searchParams.get('method'))
+		asked.push(init?.method === 'POST' ? JSON.parse(init.body).method : u.searchParams.get('method'))
 		return Response.json(
 			{ error: { code: 'partial_cod_unavailable', message: 'part payment with cash on delivery is offered on orders of at least 19800; this one is 9000' } },
 			{ status: 422 },
