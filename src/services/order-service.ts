@@ -174,7 +174,8 @@ export class OrderService extends BaseService {
 	 * is the proof the order is theirs, so a guest is refused. `lines` name order line ids from
 	 * `lineItems[].id`. Answers the request as `order.replacement.requests` holds it; a refusal is a
 	 * GoCommerceError with the engine's sentence (outside the window, a photo needed, already asked
-	 * for), which is worth showing as it is.
+	 * for), which is worth showing as it is. `kind: 'exchange'` asks for another size or colour instead:
+	 * each line then carries `variantId`, one of `order.replacement.exchange[lineId]`.
 	 */
 	async requestReplacement({
 		orderNo,
@@ -184,15 +185,25 @@ export class OrderService extends BaseService {
 		kind = 'replacement',
 	}: {
 		orderNo: string
-		lines: { lineId: string; qty: number }[]
+		lines: { lineId: string; qty: number; variantId?: string }[]
 		description: string
 		photos?: Blob[]
-		kind?: 'replacement' | 'return'
+		kind?: 'replacement' | 'return' | 'exchange'
 	}) {
 		const body = new FormData()
 		body.set('kind', kind)
 		body.set('description', description.trim())
-		body.set('lines', JSON.stringify(lines.map((l) => ({ order_line_id: Number(l.lineId), quantity: l.qty }))))
+		body.set(
+			'lines',
+			JSON.stringify(
+				lines.map((l) => ({
+					order_line_id: Number(l.lineId),
+					quantity: l.qty,
+					// An exchange names the variant chosen from `order.replacement.exchange` (D383).
+					...(l.variantId ? { exchange_variant_id: Number(l.variantId) } : {}),
+				})),
+			),
+		)
 		for (const p of photos) body.append('photos', p, (p as File).name || 'photo.jpg')
 		const req = await this.data<ReplacementRequest>(
 			`/x/identity/me/orders/${encodeURIComponent(orderNo.trim())}/replacements`,
