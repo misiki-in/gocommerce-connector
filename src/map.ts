@@ -713,7 +713,14 @@ export function toOrder(o: Order) {
 			carrier: f.carrier_name || f.carrier || f.provider,
 			trackingNumber: f.tracking ?? null,
 			trackingUrl: f.tracking_url ?? null,
-			lineItems: arr(f.lines).map((l) => ({ id: str(l.order_line_id), title: l.title, qty: l.quantity })),
+			// A shipment's line names the order line it took from and nothing of
+			// what it looks like, so the picture comes from that order line: the
+			// same one Order Items shows.
+			lineItems: arr(f.lines).map((l) => {
+				const line = arr(o.line_items).find((x) => x.id === l.order_line_id)
+				const image = mediaUrl(line?.image_url)
+				return { id: str(l.order_line_id), title: l.title, qty: l.quantity, thumbnail: image, img: image }
+			}),
 			createdAt: f.created_at,
 		})),
 		tracking: [],

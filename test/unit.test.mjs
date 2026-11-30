@@ -5012,3 +5012,28 @@ test('a shopper signed in by phone, with no email, reviews with their session', 
 		delete globalThis.document
 	}
 })
+
+// ---------------------------------------------------------------- 0.57.3: pictures on a shipment
+
+test("a shipment's items carry the picture of the order line they came from", () => {
+	const o = m.toOrder({
+		id: 3, number: 'GC-000003', status: 'shipped', payment_status: 'paid', payment_provider: 'cod', currency: 'INR',
+		subtotal: money(60000, 'INR'), shipping: money(0, 'INR'), discount: money(0, 'INR'), tax: money(0, 'INR'),
+		total: money(65000, 'INR'), refunded: money(0, 'INR'), email: 'a@example.com',
+		address: { name: 'A Buyer', line1: '1 Way', city: 'Pune', postal_code: '411001', country: 'IN' },
+		line_items: [
+			{ id: 41, product_id: 9, variant_id: 90, sku: 'PICKLE-200', title: 'Mango pickle', quantity: 12, shipped_quantity: 12,
+				unit_price: money(5000, 'INR'), total: money(60000, 'INR'), image_url: 'https://cdn.example/pickle.jpg' },
+		],
+		fulfillments: [
+			{ id: 7, status: 'shipped', tracking: 'AWB1', lines: [{ order_line_id: 41, title: 'Mango pickle', quantity: 12 }], created_at: '' },
+			{ id: 8, status: 'shipped', lines: [{ order_line_id: 999, title: 'Line since removed', quantity: 1 }], created_at: '' },
+		],
+		created_at: '2026-11-30T00:00:00Z', updated_at: '2026-11-30T00:00:00Z',
+	})
+	const [first, second] = o.fulfillments
+	assert.equal(first.lineItems[0].thumbnail, o.lineItems[0].thumbnail, 'the same picture as Order Items')
+	assert.match(first.lineItems[0].thumbnail, /pickle\.jpg$/)
+	assert.equal(first.lineItems[0].img, first.lineItems[0].thumbnail)
+	assert.equal(second.lineItems[0].thumbnail ?? null, null, 'a line the order no longer has leaves no picture, and nothing breaks')
+})
