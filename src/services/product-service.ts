@@ -1,7 +1,7 @@
 import type { AddOn, Product, ReviewPage } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toAddOn, toProduct, toRating } from '../map'
-import { currentMe } from '../browser'
+import { currentMe, sessionToken } from '../browser'
 import { CatalogService, PAGE_SIZE, type CatalogQuery } from './catalog'
 
 /**
@@ -194,10 +194,11 @@ export class ProductService extends CatalogService {
 	}
 
 	/**
-	 * A review, through ext/reviews. The engine asks for a name and an email
-	 * with every review, so a signed-out shopper is asked to sign in rather
-	 * than having one made up for them. Uploaded photos have nowhere to go: the
-	 * module stores text.
+	 * A review, through ext/reviews, sent with the shopper's session. The
+	 * engine signs it with their account, so a shopper who signed in with a
+	 * phone code, whose account has no email, can review too. A signed-out
+	 * shopper is asked to sign in rather than having a name and email made up
+	 * for them. Uploaded photos have nowhere to go: the module stores text.
 	 */
 	async addReview({
 		productId,
@@ -212,14 +213,17 @@ export class ProductService extends CatalogService {
 		title?: string
 	}) {
 		const me = currentMe()
-		if (!me?.email) throw new GoCommerceError('Please sign in to write a review.', 401, 'unauthorized')
-		const name = [me.firstName, me.lastName].filter(Boolean).join(' ') || me.email.split('@')[0]
+		const signedIn = !!sessionToken()
+		if (!signedIn && !me?.email) throw new GoCommerceError('Please sign in to write a review.', 401, 'unauthorized')
+		// Blank when the account has neither: the engine fills both in from it.
+		const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.email?.split('@')[0] || ''
 		return this.data<{ status: string; verified: boolean }>('/x/reviews', {
 			method: 'POST',
+			auth: signedIn,
 			body: {
 				product_id: Number(productId),
 				name,
-				email: me.email,
+				email: me?.email ?? '',
 				rating: Math.round(Number(rating)),
 				...(title ? { title } : {}),
 				body: String(review ?? ''),

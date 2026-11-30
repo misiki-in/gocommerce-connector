@@ -4980,3 +4980,35 @@ test('connect.sid holds the session token after sign-in, Secure only on https, a
 		delete globalThis.document
 	}
 })
+
+// ---------------------------------------------------------------- 0.57.2: reviews from phone accounts
+
+test('a shopper signed in by phone, with no email, reviews with their session', async () => {
+	const me = { userId: '9', email: '', phone: '+919876543210', firstName: '', lastName: '' }
+	globalThis.window = {
+		location: { origin: 'http://storefront.test' },
+		localStorage: { getItem: (k) => (k === 'gocommerce_token' ? 'sess_phone' : null), setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: `me=${encodeURIComponent(JSON.stringify(me))}` }
+	try {
+		let sent
+		const svc = new m.ProductService(async (url, init) => {
+			sent = { url, auth: init.headers.Authorization, body: JSON.parse(init.body) }
+			return Response.json({ data: { status: 'pending', verified: true } }, { status: 201 })
+		})
+		await svc.addReview({ productId: '7', rating: 5, review: 'Lovely.' })
+		assert.match(sent.url, /\/x\/reviews$/)
+		assert.equal(sent.auth, 'Bearer sess_phone', 'the engine signs the review with the account')
+		assert.equal(sent.body.email, '', 'no email is made up')
+
+		// Signed out: asked to sign in, and nothing is sent.
+		globalThis.window.localStorage.getItem = () => null
+		globalThis.document.cookie = ''
+		sent = undefined
+		await assert.rejects(svc.addReview({ productId: '7', rating: 5, review: 'x' }), /sign in/)
+		assert.equal(sent, undefined)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+	}
+})
