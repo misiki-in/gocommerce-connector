@@ -249,6 +249,9 @@ export function storedCartId(): string | null {
 
 export const rememberCartId = (id: string): void => writeLocal('cart_id', id)
 
+/** Signing out leaves the account's cart with the account, not on a shared device. */
+export const forgetCartId = (): void => removeLocal('cart_id')
+
 /** The storefront's address shape, as its checkout form builds it. */
 export type StorefrontAddress = {
 	id?: string

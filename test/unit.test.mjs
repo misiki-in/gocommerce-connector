@@ -5058,3 +5058,81 @@ test("a shipment's items carry the picture of the order line they came from", ()
 	assert.equal(first.lineItems[0].img, first.lineItems[0].thumbnail)
 	assert.equal(second.lineItems[0].thumbnail ?? null, null, 'a line the order no longer has leaves no picture, and nothing breaks')
 })
+
+test('a signed-in shopper keeps one bag across the website and the store’s app (D403)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	// The engine's account cart, as ext/identity keeps it: the first basket is the
+	// account's, a later device's lines move into it and leave the device's.
+	const server = { account: null, carts: {}, syncs: 0 }
+	let made = 0
+	const fetch = async (url, init = {}) => {
+		const path = new URL(String(url)).pathname
+		const body = init.body ? JSON.parse(init.body) : {}
+		const id = path.split('/')[3]
+		if (init.method === 'POST' && path === '/api/carts') {
+			const cid = `cart${++made}`
+			server.carts[cid] = { id: cid, status: 'open', currency: 'INR', line_items: [] }
+			return Response.json({ data: server.carts[cid] }, { status: 201 })
+		}
+		if (path === '/x/identity/login') {
+			const record = { id: 9, email: 'ada@example.com', name: 'Ada' }
+			return Response.json({ data: { token: 'sess_1', expires_at: '2099-01-01T00:00:00Z', record } })
+		}
+		if (path === '/x/identity/logout') return Response.json({ data: null })
+		if (path === '/x/identity/me/cart' && init.method === 'PUT') {
+			server.syncs++
+			const device = server.carts[body.cart_id]
+			if (!server.account) server.account = device?.id ?? null
+			else if (device && device.id !== server.account) {
+				server.carts[server.account].line_items.push(...device.line_items)
+				device.line_items = []
+			}
+			return Response.json({ data: server.account ? server.carts[server.account] : null })
+		}
+		if (path === '/x/identity/me/carts')
+			return Response.json({ error: { code: 'forbidden', message: 'confirm your email first' } }, { status: 403 })
+		if (path.endsWith('/email')) return Response.json({ data: server.carts[id] })
+		if (path.endsWith('/line-items')) {
+			server.carts[id].line_items.push(cartLine({ id: 100 + server.carts[id].line_items.length, variant_id: Number(body.variant_id) }))
+			return Response.json({ data: server.carts[id] })
+		}
+		if (path.startsWith('/api/carts/') && server.carts[id]) return Response.json({ data: server.carts[id] })
+		return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+	}
+	const variants = (cart) => cart.lineItems.map((l) => String(l.variantId ?? l.variant_id ?? l.variant?.id)).sort()
+	try {
+		// The website: a shirt in a guest bag, then sign-in. That bag becomes the account's.
+		freshBrowser()
+		m.BaseService.accountCartSynced = false
+		await new m.CartService(fetch).addToCart({ variantId: '97' })
+		await new m.UserService(fetch).login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(server.account, 'cart1')
+
+		// The app (its own storage): a cap in its own bag, then sign-in. The app now
+		// holds the account's bag, with both.
+		freshBrowser()
+		m.BaseService.accountCartSynced = false
+		await new m.CartService(fetch).addToCart({ variantId: '98' })
+		await new m.UserService(fetch).login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(window.localStorage.getItem('cart_id'), 'cart1', 'the app keeps the account’s bag')
+		const bag = await new m.CartService(fetch).fetchCartData()
+		assert.deepEqual(variants(bag), ['97', '98'])
+
+		// A page load on the app syncs once more; nothing is added twice.
+		m.BaseService.accountCartSynced = false
+		const again = await new m.CartService(fetch).fetchCartData()
+		assert.deepEqual(variants(again), ['97', '98'])
+		const before = server.syncs
+		await new m.CartService(fetch).fetchCartData()
+		assert.equal(server.syncs, before, 'once a page')
+
+		// Signing out leaves the account's bag with the account, not on the device.
+		await new m.UserService(fetch).logout()
+		assert.equal(window.localStorage.getItem('cart_id'), null)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+		m.BaseService.accountCartSynced = false
+		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})

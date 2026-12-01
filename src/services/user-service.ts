@@ -1,7 +1,7 @@
 import type { AuthResponse, Customer, Order } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toUser } from '../map'
-import { endSession, placedOrder, startSession, storedCartId, updateMe } from '../browser'
+import { endSession, forgetCartId, placedOrder, startSession, updateMe } from '../browser'
 import { StoreFacts } from './facts'
 import { BaseService } from './base.service'
 
@@ -79,6 +79,8 @@ export class UserService extends BaseService {
 	async logout() {
 		await this.engine('/x/identity/logout', { method: 'POST', auth: true }).catch(() => undefined)
 		endSession()
+		forgetCartId()
+		BaseService.accountCartSynced = false
 		return null
 	}
 
@@ -174,8 +176,7 @@ export class UserService extends BaseService {
 
 	protected async signedIn(auth: AuthResponse) {
 		const me = startSession(auth)
-		const cartId = storedCartId()
-		if (cartId) await this.claimCartForAccount(cartId)
+		await this.syncAccountCart()
 		return me
 	}
 

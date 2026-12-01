@@ -2,7 +2,7 @@ import type { Credentials } from '../config'
 import type { Envelope } from '../engine'
 import { GoCommerceError } from '../errors'
 import { resolveRestLocally } from '../rest-guard'
-import { currentMe, sessionToken } from '../browser'
+import { currentMe, rememberCartId, sessionToken, storedCartId } from '../browser'
 
 type Query = Record<string, string | number | boolean | null | undefined | (string | number)[]>
 
@@ -205,6 +205,37 @@ export class BaseService {
 	 * claim still gives the cart the account's email, which the claim would
 	 * have set, or the checkout asks the shopper for it again.
 	 */
+	/** Whether this page has brought its cart into the signed-in account's yet (GoCommerce D403). */
+	protected static accountCartSynced = false
+
+	/**
+	 * The signed-in shopper's one cart (GoCommerce D403): the device's basket is
+	 * brought into the account's, and the device keeps the cart the engine
+	 * answers, so the website and the store's app show the same bag. An engine
+	 * without the route, or a signed-out shopper, keeps the device's cart as
+	 * before. Either way the cart is then priced as the account (D66).
+	 */
+	protected async syncAccountCart(): Promise<string | null> {
+		let id = storedCartId()
+		if (!sessionToken()) return id
+		BaseService.accountCartSynced = true
+		try {
+			const cart = await this.data<{ id?: string } | null>('/x/identity/me/cart', {
+				method: 'PUT',
+				body: { cart_id: id ?? '' },
+				auth: true,
+			})
+			if (cart?.id) {
+				id = cart.id
+				rememberCartId(id)
+			}
+		} catch {
+			// An engine from before D403: the device's cart, as it always was.
+		}
+		if (id) await this.claimCartForAccount(id)
+		return id
+	}
+
 	protected async claimCartForAccount(cartId: string): Promise<void> {
 		try {
 			await this.engine('/x/identity/me/carts', { method: 'POST', body: { cart_id: cartId }, auth: true })

@@ -46,6 +46,8 @@ export class CartService extends BaseService {
 	}
 
 	async fetchCartData(cartId?: string | null) {
+		// Once a page, a signed-in shopper's bag is the account's (D403), wherever it was filled.
+		if (!cartId && sessionToken() && !BaseService.accountCartSynced) return this.getCartByCartId(await this.syncAccountCart())
 		return this.getCartByCartId(cartId ?? storedCartId())
 	}
 
@@ -416,7 +418,9 @@ export class CartService extends BaseService {
 		const channel = this.creds.channel
 		const cart = await this.data<Cart>('/api/carts', { method: 'POST', ...(channel ? { body: { channel } } : {}) })
 		rememberCartId(cart.id)
-		if (sessionToken()) await this.claimCartForAccount(cart.id)
+		// Signed in: the new bag joins the account's, which may already hold
+		// what was added on another device; the line goes into that one.
+		if (sessionToken()) return (await this.syncAccountCart()) ?? cart.id
 		return cart.id
 	}
 
