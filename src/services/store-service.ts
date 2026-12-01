@@ -280,6 +280,9 @@ export class StoreService extends BaseService {
 				// The line under a product's price about EMI. The engine alone decides, as for the
 				// ad tags: a static record could promise an offer this store never set up.
 				emiNote: emiNote(plugins, code),
+				// The badges checkout and the product page show, one per line of the plugin's box.
+				// Off or empty, the storefront keeps its own three.
+				trustBadges: trustBadges(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
 				// bag and the address step can say it before the engine refuses.
 				...orderRules(plugins),
@@ -355,6 +358,14 @@ function closedOf(plugins: Map<string, { settings?: Record<string, unknown> }> |
 	const plugin = plugins?.get('store-close')
 	if (!plugin) return undefined
 	return { message: String(plugin.settings?.message ?? ''), password: plugin.settings?.password === true }
+}
+
+function trustBadges(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; badges: string[] } {
+	const badges = String(plugins.get('trust-badges')?.settings?.badges ?? '')
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean)
+	return { active: badges.length > 0, badges }
 }
 
 type EmiNote = { active: boolean; noCostMonths?: number; minPrice?: number }

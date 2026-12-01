@@ -2267,6 +2267,27 @@ test('the EMI note comes from the engine alone, and only usable numbers come wit
 	}
 })
 
+test('trust badges are the store’s own lines, and absent when the plugin is off or empty', async () => {
+	const read = async (list) => {
+		m.clearStoreCache()
+		m.BaseService.setCredentials({ apiUrl: 'http://trust.test' })
+		m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+		const svc = new m.StoreService(async (url) => {
+			const path = new URL(String(url)).pathname
+			if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+			if (path === '/api/plugins') return Response.json({ data: list })
+			return Response.json({ data: [] })
+		})
+		return (await svc.getStoreByIdOrDomain()).plugins.trustBadges
+	}
+	assert.deepEqual(await read([]), { active: false, badges: [] })
+	assert.deepEqual(await read([{ key: 'trust-badges', settings: { badges: ' \r\n' } }]), { active: false, badges: [] })
+	assert.deepEqual(
+		await read([{ key: 'trust-badges', settings: { badges: '100% SECURE PAYMENTS\r\n EASY REPLACEMENT \n\nQUALITY ASSURANCE' } }]),
+		{ active: true, badges: ['100% SECURE PAYMENTS', 'EASY REPLACEMENT', 'QUALITY ASSURANCE'] },
+	)
+})
+
 // ---------------------------------------------------------------- 0.12.0: add-ons, suggestions, offers (D133)
 
 const withCart = async (fn) => {
