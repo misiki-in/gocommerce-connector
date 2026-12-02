@@ -274,6 +274,20 @@ export type Address = {
 	state?: string
 	postal_code: string
 	country: string
+	/** The exact spot, when the shopper shared their location at checkout (GoCommerce D410). Both or neither. */
+	lat?: number
+	lng?: number
+}
+
+/** A location read as an address (GET /api/geo/reverse, D410). Any field may be empty. */
+export type GeocodedAddress = {
+	line1: string
+	line2: string
+	city: string
+	state: string
+	postal_code: string
+	country: string
+	attribution: string
 }
 
 export type OrderLine = {

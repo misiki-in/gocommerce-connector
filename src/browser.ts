@@ -267,6 +267,9 @@ export type StorefrontAddress = {
 	zip?: string
 	country?: string
 	countryCode?: string
+	/** The shopper's shared location (D410): sent with the address when both are numbers. */
+	lat?: number
+	lng?: number
 	[key: string]: unknown
 }
 
