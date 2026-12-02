@@ -5115,16 +5115,30 @@ test('a signed-in shopper keeps one bag across the website and the store’s app
 		await new m.CartService(fetch).addToCart({ variantId: '98' })
 		await new m.UserService(fetch).login({ email: 'ada@example.com', password: 'pw' })
 		assert.equal(window.localStorage.getItem('cart_id'), 'cart1', 'the app keeps the account’s bag')
-		const bag = await new m.CartService(fetch).fetchCartData()
+		const bag = await new m.CartService(fetch).getCartByCartId('cart1')
 		assert.deepEqual(variants(bag), ['97', '98'])
 
-		// A page load on the app syncs once more; nothing is added twice.
+		// A page load on the app syncs once more; nothing is added twice. The storefront's
+		// cart store loads the bag by its stored id (getCartByCartId), not fetchCartData.
 		m.BaseService.accountCartSynced = false
-		const again = await new m.CartService(fetch).fetchCartData()
+		const again = await new m.CartService(fetch).getCartByCartId(window.localStorage.getItem('cart_id'))
 		assert.deepEqual(variants(again), ['97', '98'])
 		const before = server.syncs
 		await new m.CartService(fetch).fetchCartData()
 		assert.equal(server.syncs, before, 'once a page')
+
+		// A device already signed in, with its own bag from before (no sign-in this page):
+		// loading the bag by its stored id brings it into the account's.
+		freshBrowser()
+		m.BaseService.accountCartSynced = false
+		await new m.CartService(fetch).addToCart({ variantId: '99' }) // signed out here, so its own bag
+		const own = window.localStorage.getItem('cart_id')
+		window.localStorage.setItem('gocommerce_token', 'sess_1')
+		m.BaseService.accountCartSynced = false
+		const loaded = await new m.CartService(fetch).getCartByCartId(own)
+		assert.equal(loaded.id, 'cart1', 'the account’s bag is what the page shows')
+		assert.deepEqual(variants(loaded), ['97', '98', '99'])
+		assert.equal(window.localStorage.getItem('cart_id'), 'cart1')
 
 		// Signing out leaves the account's bag with the account, not on the device.
 		await new m.UserService(fetch).logout()

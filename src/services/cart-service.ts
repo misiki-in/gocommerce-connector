@@ -33,7 +33,10 @@ export class CartService extends BaseService {
 	private readonly facts = new StoreFacts(this._fetch)
 
 	async getCartByCartId(cartId?: string | null) {
-		const id = clean(cartId)
+		let id = clean(cartId)
+		// The storefront's cart store loads the bag by its stored id, so this is where a
+		// signed-in shopper's bag becomes the account's (D403), once a page.
+		if (sessionToken() && !BaseService.accountCartSynced && (!id || id === storedCartId())) id = clean(await this.syncAccountCart())
 		if (!id) return emptyCart(await this.currency())
 		try {
 			return await this.present(await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}`))
@@ -46,8 +49,6 @@ export class CartService extends BaseService {
 	}
 
 	async fetchCartData(cartId?: string | null) {
-		// Once a page, a signed-in shopper's bag is the account's (D403), wherever it was filled.
-		if (!cartId && sessionToken() && !BaseService.accountCartSynced) return this.getCartByCartId(await this.syncAccountCart())
 		return this.getCartByCartId(cartId ?? storedCartId())
 	}
 
