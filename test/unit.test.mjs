@@ -5150,3 +5150,18 @@ test('a signed-in shopper keeps one bag across the website and the store’s app
 		m.BaseService.setCredentials({ apiUrl: undefined })
 	}
 })
+
+test('a shared location travels with the address, both halves or neither (D410)', () => {
+	const base = { address_1: '12 Civil Lines', city: 'Lalitpur', zip: '284403', countryCode: 'IN' }
+	const pinned = m.toEngineAddress({ ...base, lat: 24.653856, lng: 77.317637 })
+	assert.equal(pinned.lat, 24.653856)
+	assert.equal(pinned.lng, 77.317637)
+	// Half a pin, or text from a form field, is no pin.
+	assert.equal('lat' in m.toEngineAddress({ ...base, lat: 24.6 }), false)
+	assert.equal('lat' in m.toEngineAddress({ ...base, lat: 'x', lng: 'y' }), false)
+	// And back from the engine onto the form.
+	const back = m.fromEngineAddress({ line1: '12 Civil Lines', city: 'Lalitpur', postal_code: '284403', country: 'IN', lat: 24.65, lng: 77.31 })
+	assert.equal(back.lat, 24.65)
+	assert.equal(back.lng, 77.31)
+	assert.equal('lat' in m.fromEngineAddress({ line1: 'x', city: 'y', postal_code: '1', country: 'IN' }), false)
+})

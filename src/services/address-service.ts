@@ -1,4 +1,4 @@
-import type { DeliveryCheck, IdentityAddress, Postcode } from '../engine'
+import type { DeliveryCheck, GeocodedAddress, IdentityAddress, Postcode } from '../engine'
 import { GoCommerceError } from '../errors'
 import { fromIdentityAddress, toIdentityAddress } from '../map'
 import { currentMe, type StorefrontAddress } from '../browser'
@@ -8,6 +8,27 @@ type AddressArg = StorefrontAddress & { isPrimary?: boolean; label?: string }
 
 /** The signed-in shopper's address book (ext/identity). A guest's address lives on the cart. */
 export class AddressService extends BaseService {
+	/**
+	 * The address at the shopper's location, for "Use my current location" (GoCommerce D410),
+	 * in the form's fields with the coordinates kept. Any field may be empty, and the lookup may
+	 * fail: the caller keeps the coordinates and lets the shopper type the rest.
+	 */
+	async fromLocation(lat: number, lng: number) {
+		const a = await this.data<GeocodedAddress>('/api/geo/reverse', { query: { lat, lng } })
+		return {
+			address_1: a.line1,
+			address_2: a.line2,
+			city: a.city,
+			state: a.state,
+			zip: a.postal_code,
+			countryCode: a.country,
+			country: a.country,
+			lat,
+			lng,
+			attribution: a.attribution,
+		}
+	}
+
 	async list({
 		page = 1,
 		limit = 20,

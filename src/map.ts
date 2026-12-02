@@ -385,6 +385,7 @@ export function fromEngineAddress(a: Address | undefined, email?: string) {
 		zip: a.postal_code,
 		country: a.country,
 		countryCode: a.country,
+		...(typeof a.lat === 'number' && typeof a.lng === 'number' ? { lat: a.lat, lng: a.lng } : {}),
 	}
 }
 
@@ -402,6 +403,8 @@ export function toEngineAddress(a: StorefrontAddress): Address {
 		country: String(a.countryCode || a.country || '')
 			.trim()
 			.toUpperCase(),
+		// Both or neither, as the engine takes it: half a pin is no pin (D410).
+		...(Number.isFinite(a.lat) && Number.isFinite(a.lng) ? { lat: Number(a.lat), lng: Number(a.lng) } : {}),
 	}
 }
 
