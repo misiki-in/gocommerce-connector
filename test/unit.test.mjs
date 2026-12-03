@@ -5165,3 +5165,15 @@ test('a shared location travels with the address, both halves or neither (D410)'
 	assert.equal(back.lng, 77.31)
 	assert.equal('lat' in m.fromEngineAddress({ line1: 'x', city: 'y', postal_code: '1', country: 'IN' }), false)
 })
+
+test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches the page (D411)', () => {
+	const of = (settings) => m.botPenguin(new Map(settings === undefined ? [] : [['botpenguin', { settings }]]))
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ bot_id: '' }), { active: false })
+	assert.deepEqual(of({ bot_id: '6ffd62fkb3013e15bc12ba60, 6ffd62fkb3013e15bc12ba60' }), {
+		active: true,
+		botId: '6ffd62fkb3013e15bc12ba60,6ffd62fkb3013e15bc12ba60',
+	})
+	assert.deepEqual(of({ bot_id: "6ffd62fkb3013e15bc12ba60';alert(1)//" }), { active: false })
+	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
+})
