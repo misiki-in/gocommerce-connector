@@ -428,6 +428,7 @@ export function fromIdentityAddress(a: IdentityAddress, email?: string) {
 		isPrimary: a.is_default,
 		createdAt: a.created_at,
 		updatedAt: a.updated_at,
+		...(typeof a.lat === 'number' && typeof a.lng === 'number' ? { lat: a.lat, lng: a.lng } : {}),
 	}
 }
 
@@ -443,6 +444,9 @@ export function toIdentityAddress(a: StorefrontAddress & { isPrimary?: boolean; 
 		state: e.state ?? '',
 		postal_code: e.postal_code,
 		country: e.country,
+		// The pin, when the form holds one (D410). An edit sent without it clears the saved one, as a
+		// changed address makes an old pin wrong.
+		...(e.lat !== undefined && e.lng !== undefined ? { lat: e.lat, lng: e.lng } : {}),
 		// Sent whenever the form has it, empty included: the engine keeps a label it is not sent, so
 		// leaving out an emptied one would keep the old Home or Work (D134).
 		...(typeof a.label === 'string' ? { label: a.label } : {}),
