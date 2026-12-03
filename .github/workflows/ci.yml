@@ -25,10 +25,31 @@ jobs:
       - run: npm run build
       - run: node --test test/unit.test.mjs
 
+  # The engine's repository is private, so reading it takes a token: the
+  # ENGINE_READ_TOKEN secret, a fine-grained token with read-only Contents on
+  # itswadesh/gocommerce. Without it the live job is skipped, with a notice,
+  # rather than failing every run on a checkout it cannot do. A job's `if`
+  # cannot read secrets, hence this step.
+  engine-access:
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - id: check
+        env:
+          TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then echo ok=true >> "$GITHUB_OUTPUT"; else
+            echo "::notice::live tests skipped: add the ENGINE_READ_TOKEN secret (read-only Contents on itswadesh/gocommerce) to run them"
+            echo ok=false >> "$GITHUB_OUTPUT"
+          fi
+
   # The same package against a real engine: GoCommerce's main, on PostgreSQL,
   # with every storefront module this connector speaks to. Not a mock — a mock
   # of the engine would test the translation against an idea of the engine.
   live:
+    needs: engine-access
+    if: needs.engine-access.outputs.ok == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -55,6 +76,7 @@ jobs:
           repository: itswadesh/gocommerce
           ref: master
           path: engine
+          token: ${{ secrets.ENGINE_READ_TOKEN }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: engine/go.mod
