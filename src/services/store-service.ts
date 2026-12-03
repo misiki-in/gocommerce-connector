@@ -283,6 +283,8 @@ export class StoreService extends BaseService {
 				// The badges checkout and the product page show, one per line of the plugin's box.
 				// Off or empty, the storefront keeps its own three.
 				trustBadges: trustBadges(plugins),
+				// BotPenguin's chatbot (GoCommerce D411): the bot's IDs and nothing else.
+				botpenguin: botPenguin(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
 				// bag and the address step can say it before the engine refuses.
 				...orderRules(plugins),
@@ -358,6 +360,15 @@ function closedOf(plugins: Map<string, { settings?: Record<string, unknown> }> |
 	const plugin = plugins?.get('store-close')
 	if (!plugin) return undefined
 	return { message: String(plugin.settings?.message ?? ''), password: plugin.settings?.password === true }
+}
+
+/**
+ * The BotPenguin chat plugin: on with the bot's IDs, which the engine checked as it saved them. Checked
+ * again here, as they go into a page: anything but letters, numbers and commas turns it off.
+ */
+export function botPenguin(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; botId?: string } {
+	const id = String(plugins.get('botpenguin')?.settings?.bot_id ?? '').replace(/\s+/g, '')
+	return plugins.has('botpenguin') && /^[A-Za-z0-9]{20,32}(,[A-Za-z0-9]{20,32}){0,2}$/.test(id) ? { active: true, botId: id } : { active: false }
 }
 
 function trustBadges(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; badges: string[] } {
