@@ -245,6 +245,8 @@ export class StoreService extends BaseService {
 				onePageCheckout: flag(plugins.has('one-page-checkout')),
 				// D413: the home page's delivery location bar, per store like the switch above.
 				locationBar: flag(plugins.has('location-bar')),
+				// D414: the home page's category row on phones, the same way.
+				categoryRow: flag(plugins.has('category-row')),
 				// Whether a shopper may check out without signing in (D340). The engine refuses
 				// a guest's order when it is off; this lets checkout ask for the sign-in first.
 				// With no plugin list at all (the engine unreachable) it reads as on: the engine

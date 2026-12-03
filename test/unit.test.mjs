@@ -2708,6 +2708,23 @@ test('the delivery location bar is on only when the store switched it on (D413)'
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.locationBar, { active: false })
 })
 
+test('the category row is on only when the store switched it on (D414)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: { categoryRow: { active: true } } }))
+	let plugins = [{ key: 'category-row', title: 'Category row', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.categoryRow, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.categoryRow, { active: false })
+})
+
 test('guest checkout reads the store’s own switch, and stays on when the engine cannot say (D340)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
