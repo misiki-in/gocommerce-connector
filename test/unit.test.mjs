@@ -5165,3 +5165,15 @@ test('a shared location travels with the address, both halves or neither (D410)'
 	assert.equal(back.lng, 77.31)
 	assert.equal('lat' in m.fromEngineAddress({ line1: 'x', city: 'y', postal_code: '1', country: 'IN' }), false)
 })
+
+test('a saved address carries its pin both ways, and an edit without one sends none (D410)', () => {
+	const form = { address_1: '21 Sample Street', city: 'Bhubaneswar', zip: '751001', countryCode: 'IN', label: 'Home' }
+	const pinned = m.toIdentityAddress({ ...form, lat: 20.29606, lng: 85.8245 })
+	assert.equal(pinned.lat, 20.29606)
+	assert.equal(pinned.lng, 85.8245)
+	assert.equal('lat' in m.toIdentityAddress(form), false)
+	const back = m.fromIdentityAddress({ id: 7, label: 'Home', name: 'Asha', phone: '', line1: '21 Sample Street', line2: '', city: 'Bhubaneswar', state: '', postal_code: '751001', country: 'IN', is_default: true, lat: 20.29606, lng: 85.8245, created_at: '', updated_at: '' })
+	assert.equal(back.lat, 20.29606)
+	// Picked at checkout, the saved address takes its pin to the engine with it.
+	assert.equal(m.toEngineAddress(back).lat, 20.29606)
+})

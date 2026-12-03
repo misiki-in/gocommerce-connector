@@ -615,6 +615,9 @@ export type IdentityAddress = {
 	postal_code: string
 	country: string
 	is_default: boolean
+	/** The pin the shopper shared when saving it (GoCommerce D410). Both or neither. */
+	lat?: number
+	lng?: number
 	created_at: string
 	updated_at: string
 }
