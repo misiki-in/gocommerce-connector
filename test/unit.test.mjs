@@ -5223,3 +5223,25 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: "6ffd62fkb3013e15bc12ba60';alert(1)//" }), { active: false })
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
+
+test('the shop’s "What’s New" asks the engine for the newest by name; its own order asks for none (D416)', async () => {
+	const asked = []
+	const fetch = async (url) => {
+		const u = new URL(url)
+		if (u.pathname === '/api/checkout') return Response.json({ data: { currency: 'INR' } })
+		if (u.pathname === '/api/plugins') return Response.json({ data: [] })
+		asked.push(u)
+		return Response.json({ data: [], meta: { total: 0, limit: 24, offset: 0, page: 1, total_pages: 1, facets: {} } })
+	}
+	m.BaseService.setCredentials({ apiUrl: 'http://newest.test', channel: undefined })
+	const search = new m.SearchService(fetch)
+	await search.searchWithUrl(new URL('http://storefront.test/search?sort=updatedAt:desc'))
+	const whatsNew = asked.find((u) => u.pathname === '/api/products')
+	assert.equal(whatsNew?.searchParams.get('sort'), 'newest')
+	assert.equal(whatsNew?.searchParams.get('order'), 'desc')
+	asked.length = 0
+	await search.searchWithUrl(new URL('http://storefront.test/search?sort=-createdAt'))
+	const usual = asked.find((u) => u.pathname === '/api/products')
+	assert.ok(usual, 'the listing was asked')
+	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
+})
