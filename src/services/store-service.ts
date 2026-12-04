@@ -291,6 +291,8 @@ export class StoreService extends BaseService {
 				trustBadges: trustBadges(plugins),
 				// BotPenguin's chatbot (GoCommerce D411): the bot's IDs and nothing else.
 				botpenguin: botPenguin(plugins),
+				// Max, our own chat helper (GoCommerce D419): the store's welcome line and ways to reach it.
+				maxChat: maxChat(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
 				// bag and the address step can say it before the engine refuses.
 				...orderRules(plugins),
@@ -375,6 +377,28 @@ function closedOf(plugins: Map<string, { settings?: Record<string, unknown> }> |
 export function botPenguin(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; botId?: string } {
 	const id = String(plugins.get('botpenguin')?.settings?.bot_id ?? '').replace(/\s+/g, '')
 	return plugins.has('botpenguin') && /^[A-Za-z0-9]{20,32}(,[A-Za-z0-9]{20,32}){0,2}$/.test(id) ? { active: true, botId: id } : { active: false }
+}
+
+/**
+ * Max chat (GoCommerce D419): on with whatever the store set, each piece checked again here as it goes
+ * into the page. A value that is not plain text, or not a number or an address, is left out.
+ */
+export function maxChat(plugins: Map<string, { settings?: Record<string, unknown> }>): {
+	active: boolean
+	welcome?: string
+	whatsapp?: string
+	phone?: string
+	email?: string
+} {
+	if (!plugins.has('max-chat')) return { active: false }
+	const s = plugins.get('max-chat')?.settings ?? {}
+	const text = (k: string) => String(s[k] ?? '').replace(/\s+/g, ' ').trim()
+	const out: { active: boolean; welcome?: string; whatsapp?: string; phone?: string; email?: string } = { active: true }
+	const welcome = text('welcome')
+	if (welcome && welcome.length <= 200 && !/[<>]/.test(welcome)) out.welcome = welcome
+	for (const k of ['whatsapp', 'phone'] as const) if (/^\+?[0-9][0-9 ()-]{5,18}$/.test(text(k))) out[k] = text(k)
+	if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text('email'))) out.email = text('email')
+	return out
 }
 
 function trustBadges(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; badges: string[] } {
