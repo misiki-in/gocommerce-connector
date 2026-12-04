@@ -5223,3 +5223,15 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: "6ffd62fkb3013e15bc12ba60';alert(1)//" }), { active: false })
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
+
+test('an order carries the store’s name for its payment method, and keeps the code (D415)', () => {
+	const base = {
+		id: 9, number: 'GC-000050', status: 'confirmed', payment_status: 'paid', payment_provider: 'cashfree', currency: 'INR',
+		subtotal: { amount_minor: 1000, currency: 'INR' }, total: { amount_minor: 1000, currency: 'INR' },
+		email: 'a@example.com', lines: [], fulfillments: [], address: {}, created_at: '', updated_at: '',
+	}
+	const named = m.toOrder({ ...base, payment_name: 'Online Payment – NEFT, Credit/Debit Cards and UPI' })
+	assert.equal(named.paymentMethod, 'CASHFREE')
+	assert.equal(named.paymentMethodName, 'Online Payment – NEFT, Credit/Debit Cards and UPI')
+	assert.equal('paymentMethodName' in m.toOrder(base), false)
+})
