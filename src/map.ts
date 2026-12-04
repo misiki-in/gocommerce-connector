@@ -666,6 +666,8 @@ export function toOrder(o: Order) {
 		engineStatus: o.status,
 		paymentStatus: PAYMENT_STATUS[o.payment_status] ?? o.payment_status,
 		paymentMethod: o.payment_provider.toUpperCase(),
+		// The words to show for it (D415); paymentMethod stays the code, which checkout's logic reads.
+		...(o.payment_name ? { paymentMethodName: o.payment_name } : {}),
 		currencyCode: o.currency,
 		subtotal: toMajor(o.subtotal),
 		shippingCharges: toMajor(o.shipping),
