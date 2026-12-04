@@ -5241,6 +5241,20 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
 
+test('Max chat is on with what the store set, and only plain text and real contacts reach the page (D419)', () => {
+	const of = (settings) => m.maxChat(new Map(settings === undefined ? [] : [['max-chat', { settings }]]))
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({}), { active: true })
+	assert.deepEqual(of({ welcome: '  Namaste,  ask me ', whatsapp: '+91 98765 43210', phone: '0674 2345678', email: 'hi@shop.example' }), {
+		active: true,
+		welcome: 'Namaste, ask me',
+		whatsapp: '+91 98765 43210',
+		phone: '0674 2345678',
+		email: 'hi@shop.example',
+	})
+	assert.deepEqual(of({ welcome: '<img src=x onerror=alert(1)>', whatsapp: 'javascript:alert(1)', email: 'a@b' }), { active: true })
+})
+
 test('an order carries the store’s name for its payment method, and keeps the code (D415)', () => {
 	const base = {
 		id: 9, number: 'GC-000050', status: 'confirmed', payment_status: 'paid', payment_provider: 'cashfree', currency: 'INR',
