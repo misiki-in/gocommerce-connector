@@ -326,6 +326,8 @@ export type Order = {
 	status: string
 	payment_status: string
 	payment_provider: string
+	/** What the shopper sees for the method: the store's Name at checkout, else the provider's name (GoCommerce D415). Only on a shopper's views. */
+	payment_name?: string
 	currency: string
 	subtotal: Money
 	shipping: Money
