@@ -82,6 +82,9 @@ function indexSort(sort?: string): string | undefined {
 
 /** The same names in the engine listing's own `sort` and `order`. */
 function engineSort(sort?: string): { sort?: string; order?: string } {
+	// The shop's "What's New" asks for the newest by name: a store may keep new products at the
+	// bottom of its own order (GoCommerce D416), and that choice must not turn "What's New" around.
+	if (sort && WHATS_NEW.has(sort)) return { sort: 'newest', order: 'desc' }
 	if (!sort || NATURAL.has(sort)) return {}
 	const [field, order] = sortParts(sort)
 	const key = (
@@ -97,6 +100,9 @@ function engineSort(sort?: string): { sort?: string; order?: string } {
 	)[field]
 	return key ? { sort: key, order } : {}
 }
+
+/** The storefront's "What's New" choice. */
+const WHATS_NEW = new Set(['-updatedAt', 'updatedAt:desc'])
 
 /** Newest first is the engine's own order, so these need no index. */
 const NATURAL = new Set([
