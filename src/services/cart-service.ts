@@ -235,6 +235,32 @@ export class CartService extends BaseService {
 		)
 	}
 
+	/**
+	 * The time slots a bookable product can be booked for (GoCommerce D463):
+	 * `bookable` is false, and the list empty, while the store has Bookings off
+	 * or the product is not booked by time. Each slot is a date, a start on the
+	 * store's clock and the places it has left.
+	 */
+	async bookingSlots(productId: string | number) {
+		return this.data<{ bookable: boolean; minutes: number; slots: { date: string; time: string; left: number }[] }>(
+			`/x/bookings/products/${encodeURIComponent(String(productId))}/slots`,
+		)
+	}
+
+	/**
+	 * Holds a slot for a variant in the bag, after it is added; choosing again
+	 * replaces it. Checkout books it and refuses a slot that filled up meanwhile,
+	 * so nothing about the place is promised here.
+	 */
+	async setLineBooking({ cartId, variantId, date, time }: { cartId?: string | null; variantId: string | number; date: string; time: string }) {
+		const id = clean(cartId) ?? storedCartId()
+		if (!id) throw new GoCommerceError('Add this to your bag before choosing a time.', 400)
+		return this.data<{ variant_id: number; date: string; time: string; minutes: number; when: string }>(
+			`/x/bookings/carts/${encodeURIComponent(id)}/bookings`,
+			{ method: 'PUT', body: { variant_id: Number(variantId), date, time } },
+		)
+	}
+
 	async removeCart({ cartId, lineId }: { cartId?: string; lineId: string }) {
 		const id = clean(cartId) ?? storedCartId()
 		if (!id) return emptyCart(await this.currency())

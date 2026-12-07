@@ -5392,3 +5392,22 @@ test('the shop’s "What’s New" asks the engine for the newest by name; its ow
 	assert.ok(usual, 'the listing was asked')
 	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
 })
+
+test('bookings: the slots of a product are read and the chosen one is held for its variant in the bag (D463)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	const seen = []
+	const svc = new m.CartService(async (url, init) => {
+		const u = new URL(String(url))
+		seen.push([init?.method ?? 'GET', u.pathname, init?.body ? JSON.parse(init.body) : null])
+		if (u.pathname.endsWith('/slots')) return Response.json({ data: { bookable: true, minutes: 30, slots: [{ date: '2026-12-12', time: '10:00', left: 2 }] } })
+		return Response.json({ data: { variant_id: 7, date: '2026-12-12', time: '10:00', minutes: 30, when: 'Sat 12 Dec 2026, 10:00–10:30' } })
+	})
+	const offer = await svc.bookingSlots(5)
+	assert.deepEqual([offer.bookable, offer.slots[0].time], [true, '10:00'])
+	const held = await svc.setLineBooking({ cartId: 'cart_b', variantId: '7', date: '2026-12-12', time: '10:00' })
+	assert.equal(held.when, 'Sat 12 Dec 2026, 10:00–10:30')
+	assert.deepEqual(seen, [
+		['GET', '/x/bookings/products/5/slots', null],
+		['PUT', '/x/bookings/carts/cart_b/bookings', { variant_id: 7, date: '2026-12-12', time: '10:00' }],
+	])
+})
