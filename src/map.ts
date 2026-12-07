@@ -714,6 +714,18 @@ export function toOrder(o: Order) {
 		 * Null where the store does not take them.
 		 */
 		replacement: toReplacementOffer(o.replacement),
+		/**
+		 * Proof of delivery (D472): `otp` is the 4-digit code the shopper gives the rider at the door,
+		 * set while the order is on its way in a store that asks for one; `photoUrl` is the rider's
+		 * photo of the parcel handed over. Null when there is neither.
+		 */
+		deliveryProof: o.delivery_proof
+			? {
+					otp: o.delivery_proof.otp || null,
+					photoUrl: mediaUrl(o.delivery_proof.photo_url) || null,
+					otpVerifiedAt: o.delivery_proof.otp_verified_at || null,
+				}
+			: null,
 		userEmail: o.email,
 		email: o.email,
 		phone: o.phone ?? null,
