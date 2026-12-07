@@ -177,6 +177,38 @@ export type DigitalDownload = {
 	status: 'ready' | 'expired' | 'used_up' | 'revoked'
 }
 
+/** One message on an order's thread (D448). `vendor_id` is null on the store's own thread. */
+export type OrderMessage = {
+	id: number
+	vendor_id: number | null
+	author: 'shopper' | 'store' | 'seller'
+	body: string
+	files: { id: string; filename: string; content_type: string; size_bytes: number }[]
+	created_at: string
+}
+
+/** An order's threads: the store's first, then one per seller with lines on it (D448). */
+export type OrderMessages = {
+	enabled: boolean
+	threads: { vendor_id: number | null; name: string; messages: OrderMessage[] | null }[] | null
+}
+
+/** One seller on an order, as the rating form needs them (ext/reviews, D452). */
+export type OrderSeller = {
+	vendor_id: number
+	slug: string
+	name: string
+	can_rate: boolean
+	rating?: number
+	comment?: string
+}
+
+/** A seller's published ratings, newest first, and their sum (ext/reviews, D452). */
+export type SellerRatingPage = {
+	ratings: { id: number; name: string; rating: number; comment?: string; created_at: string }[] | null
+	summary: { vendor_id: number; count: number; average: number }
+}
+
 /** A variant offered with a product, optionally at an offer price (D133). */
 export type AddOn = {
 	id: number

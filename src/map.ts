@@ -26,6 +26,8 @@ import type {
 	Customer,
 	IdentityAddress,
 	Order,
+	OrderMessage,
+	OrderSeller,
 	PartialCOD,
 	ReplacementOffer,
 	ReplacementRequest,
@@ -950,5 +952,38 @@ export function toFreeShipping(f: FreeShipping) {
 		threshold: f.threshold ? toMajor(f.threshold) : null,
 		remaining: f.remaining ? toMajor(f.remaining) : null,
 		subtotal: toMajor(f.subtotal),
+	}
+}
+
+/**
+ * One message on an order (D448). `url` opens an attachment through the order's key, so it is
+ * made by the service that holds the key and passed in here.
+ */
+export function toOrderMessage(m: OrderMessage, url: (key: string) => string) {
+	return {
+		id: str(m.id),
+		sellerId: m.vendor_id === null ? null : str(m.vendor_id),
+		author: m.author,
+		body: m.body,
+		files: arr(m.files).map((f) => ({
+			id: f.id,
+			filename: f.filename,
+			contentType: f.content_type,
+			size: f.size_bytes,
+			url: url(f.id),
+		})),
+		createdAt: m.created_at,
+	}
+}
+
+/** One seller on an order, for "Rate the seller" (D452): `rating` is the buyer's own, once given. */
+export function toOrderSeller(s: OrderSeller) {
+	return {
+		id: str(s.vendor_id),
+		slug: s.slug,
+		name: s.name,
+		canRate: s.can_rate,
+		rating: s.rating ?? null,
+		comment: s.comment ?? '',
 	}
 }
