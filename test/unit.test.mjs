@@ -3804,6 +3804,41 @@ test('gift wrapping is asked for on the quote and the order, and its charge come
 	assert.equal(m.toCart(cart, {}).giftWrap, false)
 })
 
+test('gift wrapping by item: a line keeps how many to wrap, the order line says how many were, and the store says which way it wraps (D433)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	const sent = []
+	const cartLine = { id: 9, variant_id: 3, product_id: 2, sku: 'MUG', title: 'Mug', quantity: 3, unit_price: inr(45000), total: inr(135000), current_price: inr(45000), in_stock: true, price_changed: false, gift_wrap_qty: 2 }
+	const svc = new m.CartService(async (url, init) => {
+		const u = new URL(String(url))
+		if (init?.method === 'PUT') sent.push([u.pathname, JSON.parse(init.body)])
+		return Response.json({ data: { id: 'cart_w', status: 'open', currency: 'INR', line_items: [cartLine], created_at: '', updated_at: '' } })
+	})
+	const cart = await svc.setLineGiftWrap({ cartId: 'cart_w', lineId: '9', qty: 2.7 })
+	assert.deepEqual(sent, [['/api/carts/cart_w/line-items/9/gift-wrap', { quantity: 2 }]])
+	assert.equal(cart.lineItems[0].giftWrapQty, 2)
+	assert.equal(m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [{ ...cartLine, gift_wrap_qty: undefined }], created_at: "", updated_at: "" }, {}).lineItems[0].giftWrapQty, 0)
+
+	const order = { id: 1, number: 'GC-4', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: inr(135000), shipping: inr(0), discount: inr(0), tax: inr(0), tax_inclusive: true, total: inr(141000), refunded: inr(0), gift_wrap: inr(6000), address: {}, created_at: '', updated_at: '',
+		line_items: [{ id: 1, sku: 'MUG', title: 'Mug', quantity: 3, shipped_quantity: 0, unit_price: inr(45000), total: inr(135000), gift_wrap_qty: 2 }] }
+	const shown = m.toOrder(order)
+	assert.deepEqual([shown.giftWrap, shown.lineItems[0].giftWrapQty], [60, 2])
+
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	for (const [mode, byOrder, byItem] of [[undefined, true, false], ['Whole order', true, false], ['By item', false, true], ['Both', true, true]]) {
+		m.clearStoreCache()
+		const store = new m.StoreService(async (url) => {
+			const path = new URL(String(url)).pathname
+			if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+			if (path === '/api/plugins') return Response.json({ data: [{ key: 'gift-wrap', settings: { price: '30', mode } }] })
+			return Response.json({ data: [] })
+		})
+		const wrap = (await store.getStoreByIdOrDomain()).plugins.giftWrap
+		assert.deepEqual([wrap.byOrder, wrap.byItem], [byOrder, byItem], String(mode))
+	}
+})
+
 test('the bag shows no delivery charge for a pickup, whatever delivery option was kept (D271)', () => {
 	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
 	const shown = m.toCart(cart, { pickup: true, shippingRate: { id: '7', name: 'Standard', minor: 4900, currency: 'INR' }, answers: { Q: 'A' } })
@@ -3832,7 +3867,7 @@ test('pickup, a minimum order, a pause and checkout questions reach the store re
 	const on = (await svc.getStoreByIdOrDomain()).plugins
 	assert.deepEqual(on.pickup, { active: true, address: '12 Market Road\nPune' })
 	assert.deepEqual(on.minimumOrder, { active: true, amount: 200 })
-	assert.deepEqual(on.giftWrap, { active: true, price: 30 })
+	assert.deepEqual(on.giftWrap, { active: true, price: 30, byOrder: true, byItem: false })
 	assert.deepEqual(on.ordersPaused, { active: true, message: 'We are not taking orders right now. Please check back soon.' })
 	assert.deepEqual(on.checkoutQuestions, {
 		active: true,
