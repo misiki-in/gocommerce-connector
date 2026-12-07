@@ -609,6 +609,8 @@ export type Customer = {
 	phone: string
 	created_at: string
 	updated_at: string
+	/** The new account's own sign-up coupon (engine D467), on the sign-up that opened it only. */
+	welcome_code?: string
 }
 
 export type AuthResponse = { token: string; expires_at: string; record: Customer }

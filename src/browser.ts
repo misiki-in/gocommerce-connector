@@ -130,13 +130,15 @@ export type Me = ReturnType<typeof toMe>
  * the storefront swaps it for the localStorage token (its carrySessionToken).
  * That path is kept for compatibility and can go in a later release.
  */
-export function startSession(auth: AuthResponse): Me {
+export function startSession(auth: AuthResponse): Me & { welcomeCode?: string } {
 	writeLocal(TOKEN, auth.token)
 	const me = toMe(auth.record)
 	const expires = Math.max(60, Math.floor((Date.parse(auth.expires_at) - Date.now()) / 1000)) || YEAR
 	setCookie('me', encodeURIComponent(JSON.stringify(me)), expires)
 	setCookie('connect.sid', encodeURIComponent(auth.token), expires, true)
-	return me
+	// The account's own sign-up coupon (engine D467), on the sign-up that opened it: handed to the
+	// page that signed up, and kept out of the cookie so it is not said again on every visit.
+	return auth.record.welcome_code ? { ...me, welcomeCode: auth.record.welcome_code } : me
 }
 
 /** Refreshes the `me` cookie after a profile change, keeping the session. */
