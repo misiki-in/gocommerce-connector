@@ -1487,6 +1487,34 @@ test('a signed-in shopper adds a phone with a code, and the account says it is v
 	}
 })
 
+test('the profile form saves the first and last name typed, not the name it loaded', async () => {
+	const store = { gocommerce_token: 'sess_1' }
+	globalThis.window = { location: { origin: 'http://storefront.test', hostname: 'storefront.test' }, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v), removeItem: (k) => delete store[k] } }
+	globalThis.document = { cookie: '' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const bodies = []
+	try {
+		const svc = new m.ProfileService(async (_url, init) => {
+			if (init.body) bodies.push(JSON.parse(init.body))
+			return Response.json({ data: { id: 9, email: 'asha@example.com', name: bodies.at(-1)?.name ?? 'Test Shopper', phone: '', created_at: '', updated_at: '' } })
+		})
+		// The form saves back the whole user it loaded, so the old `name` comes along.
+		const me = await svc.save({ name: 'Test Shopper', firstName: 'Asha', lastName: 'Verma', email: 'asha@example.com' })
+		assert.equal(bodies[0].name, 'Asha Verma')
+		assert.equal(me.firstName, 'Asha')
+		assert.equal(me.lastName, 'Verma')
+		await svc.updateProfile({ name: 'Ravi Kumar' })
+		assert.equal(bodies[1].name, 'Ravi Kumar')
+		// Saving only a phone leaves the name alone.
+		await svc.updateProfile({ phone: '+919876543210' })
+		assert.equal('name' in bodies[2], false)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})
+
 test('a store allowing email or phone offers both on the sign-in form', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
 	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', loginType: 'EMAIL' }))
