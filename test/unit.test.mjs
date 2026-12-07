@@ -998,6 +998,32 @@ test('a configured language is asked for on reads, never on writes', async () =>
 	])
 })
 
+test('a shopper reads their referral code, invites and rewards, and a build without the module reads off (D468)', async () => {
+	globalThis.window = {
+		location: { origin: 'http://storefront.test' },
+		localStorage: { getItem: () => 'tok', setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+	try {
+		let auth
+		const svc = new m.ReferralService(async (url, init = {}) => {
+			auth = new Headers(init.headers).get('authorization')
+			return Response.json({ data: { on: true, code: 'REFK7Q2MX', link: 'https://shop.test/?refer=REFK7Q2MX', invites: 2, monthly_cap: 5,
+				rewards: [{ status: 'rewarded', code: 'THANKSAB12CD', used: false, rewarded_at: '2026-12-07T00:00:00Z', created_at: '2026-12-01T00:00:00Z' }] } })
+		})
+		const mine = await svc.mine()
+		assert.equal(auth, 'Bearer tok')
+		assert.equal(mine.code, 'REFK7Q2MX')
+		assert.equal(mine.invites, 2)
+		assert.deepEqual(mine.rewards[0], { status: 'rewarded', code: 'THANKSAB12CD', used: false, rewardedAt: '2026-12-07T00:00:00Z', createdAt: '2026-12-01T00:00:00Z' })
+		const none = new m.ReferralService(async () => Response.json({ error: { code: 'not_found', message: 'no route' } }, { status: 404 }))
+		assert.equal((await none.mine()).on, false)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+	}
+})
+
 test('a company’s record reaches the storefront without the store’s own notes', async () => {
 	globalThis.window = {
 		location: { origin: 'http://storefront.test' },
