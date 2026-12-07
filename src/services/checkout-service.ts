@@ -1,6 +1,6 @@
-import type { Cart, CheckoutQuote, CheckoutResult } from '../engine'
+import type { Cart, CheckoutQuote, CheckoutResult, DeliverySlotOffer } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { toCheckoutQuote, toEngineAddress, toOrder } from '../map'
+import { toCheckoutQuote, toEngineAddress, toOrder, withSlotLabel } from '../map'
 import { minorToMajor, toMinor } from '../money'
 import {
 	cartExtras,
@@ -71,6 +71,20 @@ export class CheckoutService extends BaseService {
 				estimated_max_days: null,
 			})),
 		}
+	}
+
+	/**
+	 * The delivery days and windows still open to the PIN code on the cart's address (D435), each with
+	 * its label. `required` says checkout needs one: the store offers slots there. Required with no
+	 * slots is every window full or closed. A pickup, or no address yet, has none to choose.
+	 */
+	async getDeliverySlots({ cartId }: { cartId?: string } = {}) {
+		const id = cartId || storedCartId()
+		const kept = id ? cartExtras(id) : {}
+		const postcode = kept.shippingAddress?.zip ? String(kept.shippingAddress.zip).trim() : ''
+		if (!id || !postcode || kept.pickup) return { required: false, slots: [] }
+		const offer = await this.data<DeliverySlotOffer>('/api/checkout/delivery-slots', { query: { postcode } })
+		return { required: offer.required, slots: (offer.slots ?? []).map(withSlotLabel) }
 	}
 
 	/** Cash on delivery: the order is confirmed at once and paid on the doorstep. */
@@ -399,6 +413,9 @@ export class CheckoutService extends BaseService {
 		return {
 			...(extras.pickup ? { pickup: true } : {}),
 			...(extras.giftWrap ? { gift_wrap: true } : {}),
+			...(extras.deliverySlot && !extras.pickup
+				? { delivery_slot: { date: extras.deliverySlot.date, window: extras.deliverySlot.window } }
+				: {}),
 			...(Object.keys(answers).length ? { answers } : {}),
 		}
 	}
