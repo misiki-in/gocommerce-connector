@@ -89,12 +89,11 @@ export class UserService extends BaseService {
 	}
 
 	async updateProfile(user: { firstName?: string; lastName?: string; name?: string; email?: string; phone?: string }) {
-		const name =
-			user.name ??
-			[user.firstName, user.lastName]
-				.filter((v) => v !== undefined)
-				.join(' ')
-				.trim()
+		// The first and last name win over `name`: the profile form saves back the whole
+		// user it loaded, whose `name` is still the old one, so preferring it threw the
+		// shopper's edit away. `name` alone is for callers that send only a full name.
+		const parts = [user.firstName, user.lastName].filter((v) => v !== undefined && v !== null)
+		const name = parts.length ? parts.join(' ').replace(/\s+/g, ' ').trim() : user.name
 		const c = await this.account<Customer>('/x/identity/me', {
 			method: 'PATCH',
 			auth: true,
