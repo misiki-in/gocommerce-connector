@@ -188,6 +188,7 @@ export class StoreService extends BaseService {
 		const code = ready.currency
 		const sameCurrency = (base.currency?.code ?? base.currencyCode) === code
 		const flag = (on: boolean) => ({ ...(on ? { active: true } : { active: false }) })
+		const members = (plugins.get('sign-in-to-shop')?.settings ?? {}) as Record<string, unknown>
 		const basePlugins = (base.plugins ?? {}) as Record<string, Record<string, unknown>>
 		return {
 			// Only what the owner filled in: an empty name keeps the static one.
@@ -256,7 +257,11 @@ export class StoreService extends BaseService {
 				isGuestCheckout: flag((!plugins.size || plugins.has('guest-checkout')) && !plugins.has('sign-in-to-shop')),
 				// D341: only signed-in customers may browse, so the storefront puts a sign-in screen
 				// in front of its shopping pages. The engine refuses a guest's order either way.
-				signInToShop: flag(plugins.has('sign-in-to-shop')),
+				// D447: unless the store shows its products, when guests browse and see no prices.
+				signInToShop: flag(plugins.has('sign-in-to-shop') && members.show_products !== true),
+				pricesForMembers: flag(plugins.has('sign-in-to-shop') && members.show_products === true),
+				// D447: no new accounts from the storefront; the store adds its customers.
+				closedSignups: flag(plugins.has('sign-in-to-shop') && members.close_signups === true),
 				productEnquiries: flag(
 					plugins.has('contact-form') && String(plugins.get('contact-form')?.settings?.enquiries) !== 'false',
 				),
