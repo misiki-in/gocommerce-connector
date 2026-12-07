@@ -2841,6 +2841,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		{ key: 'tiktok-pixel', title: 'TikTok pixel', settings: { pixel_id: 'C4ABCDEF' } },
 		{ key: 'pinterest-tag', title: 'Pinterest tag', settings: { tag_id: '2612345678901' } },
 		{ key: 'snapchat-pixel', title: 'Snap pixel', settings: { pixel_id: '6abc82ca-4a3a-4391-98ba-0317a8471234' } },
+		{ key: 'microsoft-ads', title: 'Microsoft Advertising (UET)', settings: { tag_id: '187654321' } },
+		{ key: 'mixpanel', title: 'Mixpanel', settings: { project_token: '0123456789abcdef0123456789abcdef' } },
+		{ key: 'intercom', title: 'Intercom', settings: { app_id: 'abc12def' } },
+		{ key: 'zoho-salesiq', title: 'Zoho SalesIQ', settings: { widget_code: 'siq0123456789abcdef0123456789abcdef' } },
+		{ key: 'zendesk-chat', title: 'Zendesk Chat', settings: { key: '1a2b3c4d-0000-4111-8222-123456789abc' } },
 	]
 	const svc = new m.StoreService(async (url) => {
 		const path = new URL(String(url)).pathname
@@ -2855,6 +2860,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		tiktokPixel: store.plugins.tiktokPixel,
 		pinterestTag: store.plugins.pinterestTag,
 		snapchatPixel: store.plugins.snapchatPixel,
+		microsoftAds: store.plugins.microsoftAds,
+		mixpanel: store.plugins.mixpanel,
+		intercom: store.plugins.intercom,
+		zohoSalesiq: store.plugins.zohoSalesiq,
+		zendeskChat: store.plugins.zendeskChat,
 	})
 	assert.deepEqual(tags(await svc.getStoreByIdOrDomain()), {
 		facebookPixel: { active: true, id: '1234567890' },
@@ -2863,6 +2873,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		tiktokPixel: { active: true, id: 'C4ABCDEF' },
 		pinterestTag: { active: true, id: '2612345678901' },
 		snapchatPixel: { active: true, id: '6abc82ca-4a3a-4391-98ba-0317a8471234' },
+		microsoftAds: { active: true, id: '187654321' },
+		mixpanel: { active: true, id: '0123456789abcdef0123456789abcdef' },
+		intercom: { active: true, id: 'abc12def' },
+		zohoSalesiq: { active: true, id: 'siq0123456789abcdef0123456789abcdef' },
+		zendeskChat: { active: true, id: '1a2b3c4d-0000-4111-8222-123456789abc' },
 	})
 
 	// Off on the engine, each is off here, whatever the static record says,
