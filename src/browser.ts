@@ -281,6 +281,8 @@ export type CartExtras = {
 	shippingRate?: { id: string; name: string; minor: number; currency: string } | null
 	/** Collect from the shop (D271): no street, no delivery charge. */
 	pickup?: boolean
+	/** Gift-wrap the order (D429): only the ask; the engine adds the store's price. */
+	giftWrap?: boolean
 	/** The store's checkout questions, answered: question words to answer (D271). */
 	answers?: Record<string, string> | null
 	discount?: AppliedDiscount | null

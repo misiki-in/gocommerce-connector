@@ -550,6 +550,8 @@ export function toCart(
 		/** Collect from the shop (D271), and the answers to the store's checkout questions. */
 		pickup: extras.pickup === true,
 		answers: extras.answers ?? null,
+		/** Gift wrapping asked for (D429). Its price is the quote's, not added to this estimate. */
+		giftWrap: extras.giftWrap === true,
 		/** The shopper's note for the order (D345), kept on the engine's cart. Empty when none. */
 		note: c.note ?? '',
 		tax: 0,
@@ -677,6 +679,8 @@ export function toOrder(o: Order) {
 		total: toMajor(o.total),
 		refunded: toMajor(o.refunded),
 		codCharges: toMajor(o.payment_fee),
+		/** What gift wrapping added (D429); null when not asked for, 0 when the store wraps free. */
+		giftWrap: o.gift_wrap ? toMajor(o.gift_wrap) : null,
 		/** What gift cards paid (D250); `total` is what the payment method took, so the order came to the two together. */
 		giftCardAmount: toMajor(o.gift_card),
 		/** Gift cards this order bought, with their codes for the buyer. */
@@ -872,6 +876,8 @@ export function toCheckoutQuote(q: CheckoutQuote) {
 		tax: toMajor(q.tax),
 		taxIncluded: q.tax_inclusive,
 		codCharges: toMajor(q.payment_fee),
+		/** What gift wrapping adds (D429); null when not asked for. */
+		giftWrap: q.gift_wrap ? toMajor(q.gift_wrap) : null,
 		giftCard: q.gift_card ? { last4: q.gift_card.last4, amount: toMajor(q.gift_card.amount) } : null,
 		total: toMajor(q.total),
 		/** The split, quoted for `cod_partial` alone (D297). */

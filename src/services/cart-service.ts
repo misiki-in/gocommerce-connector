@@ -243,6 +243,8 @@ export class CartService extends BaseService {
 		isBillingAddressSameAsShipping?: boolean
 		/** Collect from the shop (D271), which drops any delivery option chosen. */
 		pickup?: boolean
+		/** Gift-wrap the order (D429), while the store offers it; the engine prices it. */
+		giftWrap?: boolean
 		/** Answers to the store's checkout questions, by the question's words (D271). */
 		answers?: Record<string, string> | null
 		/**
@@ -267,6 +269,7 @@ export class CartService extends BaseService {
 				patch.shippingRate = null
 			}
 		}
+		if (args.giftWrap !== undefined) patch.giftWrap = args.giftWrap || undefined
 		if (args.answers !== undefined) patch.answers = args.answers
 		if (args.phone !== undefined) patch.phone = args.phone || undefined
 		if (args.shippingAddress !== undefined) {
