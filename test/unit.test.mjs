@@ -2736,6 +2736,36 @@ test('the delivery location bar is on only when the store switched it on (D413)'
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.locationBar, { active: false })
 })
 
+test('the seller pages open only when the store has a seller, and never as isMultiVendor', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let vendors = () => Response.json({ data: [{ id: 1, slug: 'asha', name: 'Asha' }], meta: { total: 3 } })
+	const asked = []
+	const svc = new m.StoreService(async (url) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (u.pathname === '/api/vendors') {
+			asked.push(u.searchParams.get('limit'))
+			return vendors()
+		}
+		return Response.json({ data: [] })
+	})
+	const on = await svc.getStoreByIdOrDomain()
+	assert.deepEqual(on.plugins.marketplace, { active: true })
+	assert.equal(on.plugins.isMultiVendor, undefined, 'no "Join as a vendor" links')
+	await svc.getStoreByIdOrDomain()
+	assert.deepEqual(asked, ['1'], 'one small request, remembered across reads')
+
+	m.clearStoreCache()
+	vendors = () => Response.json({ data: [], meta: { total: 0 } })
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.marketplace, { active: false })
+
+	m.clearStoreCache()
+	vendors = () => Response.json({ error: { message: 'boom' } }, { status: 500 })
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.marketplace, { active: false })
+})
+
 test('the category row is on only when the store switched it on (D414)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })

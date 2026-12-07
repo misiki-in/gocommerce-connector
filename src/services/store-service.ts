@@ -176,7 +176,7 @@ export class StoreService extends BaseService {
 	}
 
 	private async live(): Promise<Record<string, unknown>> {
-		const [ready, plugins, menus, base, profile, ships] = await Promise.all([
+		const [ready, plugins, menus, base, profile, ships, sellers] = await Promise.all([
 			this.facts.ready(),
 			this.facts.plugins().catch(() => new Map()),
 			new MenuService(this._fetch).engineMenus(),
@@ -184,6 +184,7 @@ export class StoreService extends BaseService {
 			this.facts.profile().catch(() => null),
 			// An engine without the route rules nothing out.
 			this.facts.shipsTo().catch(() => ({ everywhere: true, countries: [] as string[] })),
+			this.facts.hasSellers(),
 		])
 		const code = ready.currency
 		const sameCurrency = (base.currency?.code ?? base.currencyCode) === code
@@ -247,6 +248,10 @@ export class StoreService extends BaseService {
 				locationBar: flag(plugins.has('location-bar')),
 				// D414: the home page's category row on phones, the same way.
 				categoryRow: flag(plugins.has('category-row')),
+				// The seller pages (/vendors, /store/[slug]) open once the store has a seller.
+				// Not isMultiVendor: that also offers shoppers "Join as a vendor", and a
+				// GoCommerce store creates its sellers itself (D308).
+				marketplace: flag(sellers),
 				// D418: checkout leaves out its free-delivery banner and a zero Shipping line.
 				hideFreeDelivery: flag(plugins.has('hide-free-delivery')),
 				// Whether a shopper may check out without signing in (D340). The engine refuses
