@@ -160,6 +160,8 @@ export type CartLine = {
 	requires_shipping?: boolean
 	/** The variant's pre-order day as it stands now, YYYY-MM-DD (D356). */
 	ships_from?: string
+	/** How many of the line the shopper asked to be gift-wrapped (D433). */
+	gift_wrap_qty?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
@@ -304,6 +306,8 @@ export type OrderLine = {
 	total: Money
 	/** The pre-order day the line was sold with, YYYY-MM-DD (D356), kept whatever the product says now. */
 	ships_from?: string
+	/** How many of the line were gift-wrapped and charged for (D433). */
+	gift_wrap_qty?: number
 	/** `design` is a copy of the design a line was made to (D162), kept whatever later happens to it. */
 	metadata?: { design?: { id: string; preview_url: string } } & Record<string, unknown>
 }

@@ -460,8 +460,19 @@ function orderRules(plugins: Map<string, { settings?: Record<string, unknown> }>
 				}
 			: { active: false },
 		checkoutQuestions: asks && questions.length ? { active: true, questions } : { active: false },
-		/** Gift wrapping at checkout (D429), its price in major units; the engine charges its own figure. */
-		giftWrap: wrap ? { active: true, price: wrapPrice >= 0 ? wrapPrice : 0 } : { active: false },
+		/**
+		 * Gift wrapping (D431), its price in major units; the engine charges its own figure. `byOrder`:
+		 * one tick at checkout wraps the whole order; `byItem`: a tick under each basket line, the price
+		 * for each item wrapped (D433). A store that never chose wraps the whole order.
+		 */
+		giftWrap: wrap
+			? {
+					active: true,
+					price: wrapPrice >= 0 ? wrapPrice : 0,
+					byOrder: wrap.settings?.mode !== 'By item',
+					byItem: wrap.settings?.mode === 'By item' || wrap.settings?.mode === 'Both',
+				}
+			: { active: false },
 	}
 }
 

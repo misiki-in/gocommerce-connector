@@ -219,6 +219,22 @@ export class CartService extends BaseService {
 		return this.setQuantity(id, lineId, Number(qty))
 	}
 
+	/**
+	 * How many of a line to gift-wrap (D433), while the store wraps by item: 0 for none, the line's
+	 * quantity (or more) for all of it. The basket keeps it; checkout charges the store's price for
+	 * each, so no price goes from here.
+	 */
+	async setLineGiftWrap({ cartId, lineId, qty }: { cartId?: string; lineId: string; qty: number }) {
+		const id = clean(cartId) ?? storedCartId()
+		if (!id) return emptyCart(await this.currency())
+		return this.present(
+			await this.data<Cart>(
+				`/api/carts/${encodeURIComponent(id)}/line-items/${encodeURIComponent(String(lineId))}/gift-wrap`,
+				{ method: 'PUT', body: { quantity: Math.max(0, Math.floor(Number(qty) || 0)) } },
+			),
+		)
+	}
+
 	async removeCart({ cartId, lineId }: { cartId?: string; lineId: string }) {
 		const id = clean(cartId) ?? storedCartId()
 		if (!id) return emptyCart(await this.currency())

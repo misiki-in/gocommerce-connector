@@ -490,6 +490,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		requiresShipping: l.requires_shipping !== false,
 		/** The variant's pre-order day, YYYY-MM-DD, or null (D356). */
 		shipsFrom: l.ships_from || null,
+		/** How many of the line the shopper asked to be gift-wrapped, 0 for none (D433). */
+		giftWrapQty: l.gift_wrap_qty ?? 0,
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,
@@ -644,6 +646,8 @@ function toOrderLine(l: OrderLine, currency: string) {
 		status: l.shipped_quantity >= l.quantity ? 'Shipped' : 'Pending',
 		/** The pre-order day the shopper was told at checkout, YYYY-MM-DD, or null (D356). */
 		shipsFrom: l.ships_from || null,
+		/** How many of the line were gift-wrapped and charged for, 0 for none (D433). */
+		giftWrapQty: l.gift_wrap_qty ?? 0,
 		designId: l.metadata?.design?.id ?? null,
 		designPreview: mediaUrl(l.metadata?.design?.preview_url),
 		files: [],
