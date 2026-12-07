@@ -147,8 +147,9 @@ describe('account extras (ext/identity)', { skip: !live }, async () => {
 		assert.ok((await m.orderService.list({})).data.some((o) => o.orderNo === order_no))
 	})
 
-	test('a confirmation mail on request, and a session refreshed in place', { skip: !on }, async () => {
-		assert.equal((await m.userService.requestEmailVerification()).accepted, true)
+	test('a confirmation mail at signup, not twice in a minute, and a session refreshed in place', { skip: !on }, async () => {
+		// signup already asked for one, so asking again inside the minute is the engine's cooldown.
+		await assert.rejects(m.userService.requestEmailVerification(), { status: 429, code: 'too_many_attempts' })
 		const me = await m.userService.refreshSession()
 		assert.equal(me.email, `claim-${RUN}@example.com`)
 		assert.ok(jar.has('connect.sid'))
