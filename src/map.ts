@@ -37,6 +37,7 @@ import type {
 	Variant,
 	Vendor,
 	FreeShipping,
+	DiscountedLine,
 } from './engine'
 import { minorToMajor, toMajor, type Money } from './money'
 import type { CartExtras, StorefrontAddress } from './browser'
@@ -538,6 +539,8 @@ export function toCart(
 		savingAmount: money(discountMinor),
 		couponCode: extras.discount?.code ?? null,
 		discount: extras.discount ?? null,
+		/** The bag lines a typed buy-X-get-Y code marks (engine D466): `[{ lineId, qty, amount }]`. */
+		discountLines: toDiscountedLines(extras.discount?.lines, currency),
 		/** The gift card on the bag (D250). Checkout's quote says what it pays; this is only what is on it. */
 		giftCard: extras.giftCard
 			? {
@@ -862,7 +865,21 @@ export function toCartOffer(o: CartOffer, currency: string) {
 		remaining: o.remaining ? toMajor(o.remaining) : null,
 		reason: o.reason ?? '',
 		autoApply: !!o.auto_apply,
+		/** Buy X get Y (engine D466): buy this many, get that many; zero on every other kind. */
+		buyQty: o.buy_quantity ?? 0,
+		getQty: o.get_quantity ?? 0,
+		/** When a buy-X-get-Y offer applies, the bag lines it marks. */
+		lines: toDiscountedLines(o.lines, currency),
 	}
+}
+
+/** A buy-X-get-Y offer's lines in the storefront's names and major units. */
+export function toDiscountedLines(lines: DiscountedLine[] | null | undefined, currency: string) {
+	return (lines ?? []).map((l) => ({
+		lineId: String(l.line_id),
+		qty: l.quantity,
+		amount: minorToMajor(l.amount_minor, currency),
+	}))
 }
 
 /**
