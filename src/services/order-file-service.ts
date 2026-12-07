@@ -6,7 +6,7 @@ import { StoreFacts } from './facts'
 /** What a file may be: pictures, a PDF, or either. */
 export type OrderFileAccept = 'images_pdf' | 'images' | 'pdf'
 
-/** A product that asks the shopper for a file, such as a prescription (D442). */
+/** A product that asks the shopper for a file, such as a prescription (D444). */
 export type OrderFileAsk = { productId: string; label: string; required: boolean; accept: OrderFileAccept }
 
 export type OrderFileAsks = {
@@ -54,7 +54,7 @@ export function toOrderFile(f: OrderFileRecord): OrderFile {
 }
 
 /**
- * Files a store asks shoppers to send with an order (ext/order-files, D442): a product's, kept with
+ * Files a store asks shoppers to send with an order (ext/order-files, D444): a product's, kept with
  * its basket line, and one for the whole order at checkout. They are private: once the order is
  * placed only the store's team and the shopper (through `getOrder`'s `files`) can open them.
  */
