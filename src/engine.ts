@@ -337,6 +337,8 @@ export type Order = {
 	discount: Money
 	/** What the payment method added (D165): cash on delivery's extra charge. Absent on an engine before it. */
 	payment_fee?: Money
+	/** What gift wrapping added (D429). Absent when not asked for; zero when the store wraps free. */
+	gift_wrap?: Money
 	tax: Money
 	tax_inclusive: boolean
 	total: Money
@@ -436,6 +438,8 @@ export type CheckoutQuote = {
 	tax: Money
 	tax_inclusive: boolean
 	payment_fee: Money
+	/** What gift wrapping adds (D429), present only when it was asked for. */
+	gift_wrap?: Money
 	/** What a gift card on the cart pays (D250); `total` is what is left for the payment method. */
 	gift_card?: { last4: string; amount: Money } | null
 	total: Money

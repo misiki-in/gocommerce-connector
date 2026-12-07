@@ -441,6 +441,8 @@ function orderRules(plugins: Map<string, { settings?: Record<string, unknown> }>
 	const minimum = on('minimum-order')
 	const paused = on('pause-orders')
 	const asks = on('checkout-questions')
+	const wrap = on('gift-wrap')
+	const wrapPrice = Number(wrap?.settings?.price)
 	const amount = Number(minimum?.settings?.amount)
 	const questions = String(asks?.settings?.questions ?? '')
 		.split(/\r?\n/)
@@ -458,6 +460,8 @@ function orderRules(plugins: Map<string, { settings?: Record<string, unknown> }>
 				}
 			: { active: false },
 		checkoutQuestions: asks && questions.length ? { active: true, questions } : { active: false },
+		/** Gift wrapping at checkout (D429), its price in major units; the engine charges its own figure. */
+		giftWrap: wrap ? { active: true, price: wrapPrice >= 0 ? wrapPrice : 0 } : { active: false },
 	}
 }
 

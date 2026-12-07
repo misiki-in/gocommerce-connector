@@ -3664,6 +3664,7 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 			tax: 162.19,
 			taxIncluded: false,
 			codCharges: 40,
+			giftWrap: null,
 			giftCard: null,
 			partialCod: null,
 			total: 1151.19,
@@ -3765,6 +3766,44 @@ test('a pickup checkout needs no street: it is quoted and placed with pickup, th
 	}
 })
 
+test('gift wrapping is asked for on the quote and the order, and its charge comes back on both (D429)', async () => {
+	quoteBrowser({
+		giftWrap: true,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'MH', zip: '411001', address1: '1 MG Road', city: 'Pune' },
+	})
+	const asked = []
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/quote') {
+			asked.push(JSON.parse(init.body))
+			return Response.json({ data: { subtotal: inr(25000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), gift_wrap: inr(3000), total: inr(28000) } })
+		}
+		if (u.pathname === '/api/checkout/cod') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 1, number: 'GC-3', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', total: inr(28000), gift_wrap: inr(3000), address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const quote = await svc.getQuote({ method: 'COD' })
+		assert.equal(asked[0].gift_wrap, true)
+		assert.deepEqual([quote.giftWrap, quote.total], [30, 280])
+		await svc.checkoutCOD({ cartId: 'cart_q' })
+		assert.equal(placed[0].gift_wrap, true)
+	} finally {
+		leaveBrowser()
+	}
+	const order = { id: 1, number: 'GC-3', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: inr(25000), shipping: inr(0), discount: inr(0), tax: inr(0), tax_inclusive: true, total: inr(25000), refunded: inr(0), address: {}, lines: [], created_at: '', updated_at: '' }
+	assert.equal(m.toOrder(order).giftWrap, null, 'not asked for')
+	assert.equal(m.toOrder({ ...order, gift_wrap: inr(0) }).giftWrap, 0, 'wrapped free')
+	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
+	assert.equal(m.toCart(cart, { giftWrap: true }).giftWrap, true)
+	assert.equal(m.toCart(cart, {}).giftWrap, false)
+})
+
 test('the bag shows no delivery charge for a pickup, whatever delivery option was kept (D271)', () => {
 	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
 	const shown = m.toCart(cart, { pickup: true, shippingRate: { id: '7', name: 'Standard', minor: 4900, currency: 'INR' }, answers: { Q: 'A' } })
@@ -3782,6 +3821,7 @@ test('pickup, a minimum order, a pause and checkout questions reach the store re
 		{ key: 'minimum-order', settings: { amount: 200 } },
 		{ key: 'pause-orders', settings: { message: '' } },
 		{ key: 'checkout-questions', settings: { questions: 'Gift message\r\n\n  Delivery date *  \n*\n' } },
+		{ key: 'gift-wrap', settings: { price: '30' } },
 	]
 	const svc = new m.StoreService(async (url) => {
 		const path = new URL(String(url)).pathname
@@ -3792,6 +3832,7 @@ test('pickup, a minimum order, a pause and checkout questions reach the store re
 	const on = (await svc.getStoreByIdOrDomain()).plugins
 	assert.deepEqual(on.pickup, { active: true, address: '12 Market Road\nPune' })
 	assert.deepEqual(on.minimumOrder, { active: true, amount: 200 })
+	assert.deepEqual(on.giftWrap, { active: true, price: 30 })
 	assert.deepEqual(on.ordersPaused, { active: true, message: 'We are not taking orders right now. Please check back soon.' })
 	assert.deepEqual(on.checkoutQuestions, {
 		active: true,
@@ -3804,7 +3845,7 @@ test('pickup, a minimum order, a pause and checkout questions reach the store re
 	m.clearStoreCache()
 	plugins = []
 	const off = (await svc.getStoreByIdOrDomain()).plugins
-	for (const k of ['pickup', 'minimumOrder', 'ordersPaused', 'checkoutQuestions']) assert.deepEqual(off[k], { active: false }, k)
+	for (const k of ['pickup', 'minimumOrder', 'ordersPaused', 'checkoutQuestions', 'giftWrap']) assert.deepEqual(off[k], { active: false }, k)
 })
 
 test('a quote with no method chosen is a preview, and PAYPAL is quoted as the store’s hosted-page gateway', async () => {
@@ -4074,7 +4115,7 @@ test('a total that moved since the quote is refused with the new figures, and co
 		const changes = []
 		svc.expectTotal({ cartId: 'cart_q', total: 1151, onChange: (...args) => changes.push(args) })
 		const refused = await svc.checkoutCOD({ cartId: 'cart_q' }).catch((e) => e)
-		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftCard: null, total: 1201, partialCod: null }
+		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, total: 1201, partialCod: null }
 		const sentence = 'Your total changed to ₹1,201. Check the new total and confirm again.'
 		assert.deepEqual([refused.status, refused.message, refused.details], [409, sentence, figures])
 		assert.deepEqual(changes, [[figures, sentence]])

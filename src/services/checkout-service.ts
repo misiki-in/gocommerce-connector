@@ -321,6 +321,7 @@ export class CheckoutService extends BaseService {
 				state: address?.state || undefined,
 				postcode: address?.postal_code || undefined,
 				pickup: extras.pickup ? true : undefined,
+				gift_wrap: extras.giftWrap ? true : undefined,
 				shipping_rate_id: !extras.pickup && extras.shippingRateId ? Number(extras.shippingRateId) : undefined,
 				method: code || undefined,
 				email: email || undefined,
@@ -337,8 +338,10 @@ export class CheckoutService extends BaseService {
 					err instanceof GoCommerceError &&
 					(err.status === 405 || (err.status === 404 && (err.message.includes('payment method named "quote"') || err.message.startsWith('no route for '))))
 				if (!older) throw err
-				const { pickup, ...rest } = fields
-				quote = await this.data<CheckoutQuote>('/api/checkout/quote', { query: { ...rest, ...(pickup ? { pickup: '1' } : {}) } })
+				const { pickup, gift_wrap, ...rest } = fields
+				quote = await this.data<CheckoutQuote>('/api/checkout/quote', {
+					query: { ...rest, ...(pickup ? { pickup: '1' } : {}), ...(gift_wrap ? { gift_wrap: '1' } : {}) },
+				})
 			}
 			return toCheckoutQuote(quote)
 		} catch (err) {
@@ -395,6 +398,7 @@ export class CheckoutService extends BaseService {
 		)
 		return {
 			...(extras.pickup ? { pickup: true } : {}),
+			...(extras.giftWrap ? { gift_wrap: true } : {}),
 			...(Object.keys(answers).length ? { answers } : {}),
 		}
 	}
