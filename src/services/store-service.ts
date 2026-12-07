@@ -257,6 +257,12 @@ export class StoreService extends BaseService {
 				// D341: only signed-in customers may browse, so the storefront puts a sign-in screen
 				// in front of its shopping pages. The engine refuses a guest's order either way.
 				signInToShop: flag(plugins.has('sign-in-to-shop')),
+				// D441: the robot check on the contact, enquiry and dealer forms. The site key is
+				// public; the secret stays in the engine, which checks each form's token.
+				turnstile: {
+					...flag(plugins.has('turnstile') && !!plugins.get('turnstile')?.settings?.site_key),
+					siteKey: String(plugins.get('turnstile')?.settings?.site_key ?? ''),
+				},
 				productEnquiries: flag(
 					plugins.has('contact-form') && String(plugins.get('contact-form')?.settings?.enquiries) !== 'false',
 				),
