@@ -484,7 +484,7 @@ const AD_TAGS = [
 	['tiktok-pixel', 'pixel_id', 'tiktokPixel'],
 	['pinterest-tag', 'tag_id', 'pinterestTag'],
 	['snapchat-pixel', 'pixel_id', 'snapchatPixel'],
-	// GoCommerce D450: two more tags and three chat widgets, each one ID the storefront checks again.
+	// GoCommerce D461: two more tags and three chat widgets, each one ID the storefront checks again.
 	['microsoft-ads', 'tag_id', 'microsoftAds'],
 	['mixpanel', 'project_token', 'mixpanel'],
 	['intercom', 'app_id', 'intercom'],
