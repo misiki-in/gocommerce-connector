@@ -208,7 +208,7 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		currencyCode: p.currency,
 		price: lead ? toMajor(lead.price) : 0,
 		mrp: lead ? toMajor(lead.compare_at_price ?? lead.price) : 0,
-		// Hidden from a guest (D447): one null makes the range unknown, never 0.
+		// Hidden from a guest (D449): one null makes the range unknown, never 0.
 		minPrice: prices.includes(null as unknown as number) ? null : prices.length ? Math.min(...prices) : 0,
 		maxPrice: prices.includes(null as unknown as number) ? null : prices.length ? Math.max(...prices) : 0,
 		sku: lead?.sku ?? null,
@@ -269,7 +269,7 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 
 /** A Meilisearch hit — the search index's document, which is thinner than a product. */
 export function fromSearchDoc(d: SearchDoc) {
-	// Null for a guest of a members-only shop (D447), as toMajor keeps it.
+	// Null for a guest of a members-only shop (D449), as toMajor keeps it.
 	const price = d.price_minor === null ? (null as unknown as number) : minorToMajor(d.price_minor, d.currency)
 	return {
 		id: str(d.id),
