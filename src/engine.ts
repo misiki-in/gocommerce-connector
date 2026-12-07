@@ -177,6 +177,26 @@ export type DigitalDownload = {
 	status: 'ready' | 'expired' | 'used_up' | 'revoked'
 }
 
+/** A file a shopper sent with an order, without its bytes (ext/order-files, D442). */
+export type OrderFileRecord = {
+	id: number
+	line_id?: number
+	order_line_id?: number
+	variant_id?: number
+	label: string
+	filename: string
+	content_type: string
+	size_bytes: number
+	created_at: string
+}
+
+/** What a store asks shoppers to upload (ext/order-files, D442). */
+export type OrderFileAsksResponse = {
+	order: { label: string; required: boolean } | null
+	products: { product_id: number; label: string; required: boolean; accept: 'images_pdf' | 'images' | 'pdf' }[]
+	max_bytes: number
+}
+
 /** A variant offered with a product, optionally at an offer price (D133). */
 export type AddOn = {
 	id: number
