@@ -4,6 +4,12 @@ import { GoCommerceError } from '../errors'
 import { resolveRestLocally } from '../rest-guard'
 import { currentMe, rememberCartId, sessionToken, storedCartId } from '../browser'
 
+/** Whether this store hides prices from guests (D449), set from the store record. */
+let membersPrices = false
+export const setMembersPrices = (on: boolean) => {
+	membersPrices = on
+}
+
 type Query = Record<string, string | number | boolean | null | undefined | (string | number)[]>
 
 export type EngineRequest = {
@@ -137,9 +143,10 @@ export class BaseService {
 			const token = sessionToken()
 			if (!token) throw new GoCommerceError('Please sign in to continue.', 401, 'unauthorized')
 			headers.Authorization = `Bearer ${token}`
-		} else if (!headers.Authorization) {
-			// A signed-in shopper's reads carry their session too: a members-only shop's engine
-			// answers a read with no session without prices (GoCommerce D449).
+		} else if (membersPrices && !headers.Authorization) {
+			// A signed-in shopper's reads carry their session too, only in a store whose engine answers
+			// a read with no session without prices (GoCommerce D449): every other store's reads stay
+			// as they were, with no extra preflight.
 			const token = sessionToken()
 			if (token) headers.Authorization = `Bearer ${token}`
 		}
