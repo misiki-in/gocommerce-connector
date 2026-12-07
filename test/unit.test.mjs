@@ -5345,6 +5345,28 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
 
+test('Freshchat is on only with its token and a freshchat.com host (D458)', () => {
+	const of = (settings) => m.freshchat(new Map(settings === undefined ? [] : [['freshchat', { settings }]]))
+	const token = '99198db8-ea46-4f69-a106-4fd0076835b4'
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ token: '' }), { active: false })
+	assert.deepEqual(of({ token: ` ${token} ` }), { active: true, token, host: 'https://wchat.freshchat.com' })
+	assert.deepEqual(of({ token, host: 'Acme-123.in.freshchat.com/' }), { active: true, token, host: 'https://acme-123.in.freshchat.com' })
+	assert.deepEqual(of({ token: `${token}";alert(1)//` }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://wchat.freshchat.com.evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'http://wchat.freshchat.com' }), { active: false })
+})
+
+test('JivoChat is on only with its widget ID (D458)', () => {
+	const of = (settings) => m.jivoChat(new Map(settings === undefined ? [] : [['jivochat', { settings }]]))
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ widget_id: '' }), { active: false })
+	assert.deepEqual(of({ widget_id: ' aBcD3fGh1J ' }), { active: true, widgetId: 'aBcD3fGh1J' })
+	assert.deepEqual(of({ widget_id: 'aBcD3fGh1J/../x' }), { active: false })
+	assert.deepEqual(of({ widget_id: '<script>' }), { active: false })
+})
+
 test('Max chat is on with what the store set, and only plain text and real contacts reach the page (D419)', () => {
 	const of = (settings) => m.maxChat(new Map(settings === undefined ? [] : [['max-chat', { settings }]]))
 	assert.deepEqual(of(undefined), { active: false })
