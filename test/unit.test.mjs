@@ -3871,6 +3871,32 @@ test('delivery slots are offered for the PIN code on the cart, and the one chose
 	assert.equal(m.toCart(cart, { deliverySlot: slot }).deliverySlot.window, '09:00-12:00')
 })
 
+test('an Order on WhatsApp order, as the /order page places it, carries the delivery slot too (D435)', async () => {
+	const slot = { date: '2026-12-08', window: '09:00-12:00' }
+	quoteBrowser({
+		deliverySlot: slot,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'KA', zip: '560001', address1: '1 MG Road', city: 'Bengaluru' },
+	})
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/whatsapp') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 2, number: 'GC-6', status: 'confirmed', payment_status: 'pending', payment_provider: 'whatsapp', currency: 'INR', total: inr(25000), delivery_slot: slot, address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'whatsapp', client_data: { whatsapp_url: 'https://wa.me/1' } } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const res = await svc.checkout('whatsapp', { cartId: 'cart_q' })
+		assert.deepEqual(placed[0].delivery_slot, slot)
+		assert.equal(res.order.deliverySlot.label, 'Tue 8 Dec, 09:00–12:00')
+	} finally {
+		leaveBrowser()
+	}
+})
+
 test('gift wrapping by item: a line keeps how many to wrap, the order line says how many were, and the store says which way it wraps (D433)', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	const sent = []
