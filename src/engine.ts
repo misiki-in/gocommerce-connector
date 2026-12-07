@@ -177,6 +177,17 @@ export type DigitalDownload = {
 	status: 'ready' | 'expired' | 'used_up' | 'revoked'
 }
 
+/** One product of a colour group: separate products sold as colours of one design (D473). */
+export type ColourLink = {
+	product_id: number
+	name: string
+	hex: string
+	slug: string
+	title: string
+	status: string
+	image_url?: string
+}
+
 /** A variant offered with a product, optionally at an offer price (D133). */
 export type AddOn = {
 	id: number

@@ -1,6 +1,6 @@
-import type { AddOn, Product, ReviewPage } from '../engine'
+import type { AddOn, ColourLink, Product, ReviewPage } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { toAddOn, toProduct, toRating } from '../map'
+import { toAddOn, toColourLink, toProduct, toRating } from '../map'
 import { currentMe, sessionToken } from '../browser'
 import { CatalogService, PAGE_SIZE, type CatalogQuery } from './catalog'
 
@@ -143,6 +143,21 @@ export class ProductService extends CatalogService {
 		try {
 			const rows = (await this.data<Product[] | null>('/api/cross-sells', { query: { product_id: p.id, limit } })) ?? []
 			return rows.map((r) => toProduct(r))
+		} catch (err) {
+			if (err instanceof GoCommerceError && err.status === 404) return []
+			throw err
+		}
+	}
+
+	/**
+	 * The product's other colours (D473): separate products the shop linked as
+	 * colours of one design, the product itself included, in the shop's order.
+	 * Empty unless two or more are on sale; an engine without the route has none.
+	 */
+	async listColourLinks({ product }: { product: string }) {
+		const p = await this.findProduct(String(product))
+		try {
+			return ((await this.data<ColourLink[] | null>('/api/colour-links', { query: { product_id: p.id } })) ?? []).map(toColourLink)
 		} catch (err) {
 			if (err instanceof GoCommerceError && err.status === 404) return []
 			throw err
