@@ -99,6 +99,12 @@ function highlightsOf(p: Product): string[] {
 	return raw.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean)
 }
 
+/** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
+function minQuantityOf(raw: unknown): number {
+	const n = Number(raw)
+	return Number.isInteger(n) && n > 1 ? n : 1
+}
+
 function freeGiftOf(p: Product): string | null {
 	const raw = p.metadata?.free_gift
 	return typeof raw === 'string' && raw.trim() ? raw.trim() : null
@@ -223,6 +229,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		// What the buy box says beside the price (D134): plain text, drawn as text.
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
+		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
@@ -492,6 +500,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		shipsFrom: l.ships_from || null,
 		/** How many of the line the shopper asked to be gift-wrapped, 0 for none (D433). */
 		giftWrapQty: l.gift_wrap_qty ?? 0,
+		/** The product's minimum across all its lines (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(l.min_quantity),
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,

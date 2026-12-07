@@ -5392,3 +5392,13 @@ test('the shop’s "What’s New" asks the engine for the newest by name; its ow
 	assert.ok(usual, 'the listing was asked')
 	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
 })
+
+test('a minimum order quantity crosses on the product and the basket line, 1 when there is none (D436)', () => {
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 5 } })).minQuantity, 5)
+	assert.equal(m.toProduct(product()).minQuantity, 1)
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 'ten' } })).minQuantity, 1)
+	const line = { id: 9, variant_id: 3, product_id: 2, sku: 'RAGI', title: 'Ragi', quantity: 5, unit_price: inr(100), total: inr(500), current_price: inr(100), in_stock: true, price_changed: false }
+	const cart = (l) => m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [l], created_at: '', updated_at: '' }, {})
+	assert.equal(cart({ ...line, min_quantity: 5 }).lineItems[0].minQuantity, 5)
+	assert.equal(cart(line).lineItems[0].minQuantity, 1)
+})

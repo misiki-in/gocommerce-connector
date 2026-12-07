@@ -162,6 +162,8 @@ export type CartLine = {
 	ships_from?: string
 	/** How many of the line the shopper asked to be gift-wrapped (D433). */
 	gift_wrap_qty?: number
+	/** The product's minimum order quantity, counted across its variants (D436); absent when it has none. */
+	min_quantity?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
