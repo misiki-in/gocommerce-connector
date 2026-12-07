@@ -408,6 +408,12 @@ export function toEngineAddress(a: StorefrontAddress): Address {
 	}
 }
 
+/** The pin a kept address carries, for the engine's delivery options: local
+ *  delivery priced by distance is offered only with one (D471). */
+export function pinQuery(a: { lat?: unknown; lng?: unknown } | null | undefined): { lat?: number; lng?: number } {
+	return a && Number.isFinite(a.lat) && Number.isFinite(a.lng) ? { lat: Number(a.lat), lng: Number(a.lng) } : {}
+}
+
 /** An address-book entry (ext/identity) to the storefront's Address. */
 export function fromIdentityAddress(a: IdentityAddress, email?: string) {
 	const [firstName, ...rest] = (a.name ?? '').trim().split(/\s+/)
