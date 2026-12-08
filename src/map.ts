@@ -37,6 +37,7 @@ import type {
 	SearchDoc,
 	SizeChart,
 	Variant,
+	VariantPack,
 	Vendor,
 	FreeShipping,
 } from './engine'
@@ -164,6 +165,22 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		// Values in option order — `options[i]` answers `p.options[i]`.
 		options: arr(v.options).map((value, i) => ({ optionId: str(options[i]?.id), value })),
 		metadata: v.metadata ?? null,
+		/** The boxes and cartons this variant is also sold in (D485); empty while the store's Pack sizes switch is off. */
+		packs: arr(v.packs).map(toPack),
+	}
+}
+
+/** One pack (D485). `available` counts whole packs, and `price` is for one pack. */
+function toPack(k: VariantPack) {
+	return {
+		id: str(k.id),
+		name: k.name,
+		units: k.units,
+		price: toMajor(k.price),
+		ownPrice: k.own_price,
+		sku: k.sku ?? null,
+		available: k.available,
+		inStock: k.in_stock,
 	}
 }
 
@@ -504,6 +521,10 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		giftWrapQty: l.gift_wrap_qty ?? 0,
 		/** The product's minimum across all its lines (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(l.min_quantity),
+		/** The pack the line is bought as (D485), or null for single units. `qty` and `price` are then per pack. */
+		packId: l.pack_id ? str(l.pack_id) : null,
+		packName: l.pack_name || null,
+		packUnits: l.pack_units ?? null,
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,
@@ -662,6 +683,9 @@ function toOrderLine(l: OrderLine, currency: string) {
 		shipsFrom: l.ships_from || null,
 		/** How many of the line were gift-wrapped and charged for, 0 for none (D433). */
 		giftWrapQty: l.gift_wrap_qty ?? 0,
+		/** The pack the line was bought as (D485), or null for single units. `qty` and `price` are then per pack. */
+		packName: l.pack_name || null,
+		packUnits: l.pack_units ?? null,
 		designId: l.metadata?.design?.id ?? null,
 		designPreview: mediaUrl(l.metadata?.design?.preview_url),
 		files: [],

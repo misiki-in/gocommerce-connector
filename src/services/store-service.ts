@@ -257,6 +257,8 @@ export class StoreService extends BaseService {
 				// D484: an order's "Order again" button and the quick-order page. The engine
 				// refuses both routes while it is off.
 				quickOrder: flag(plugins.has('quick-order')),
+				// D485: products carry their boxes and cartons, and a bag line can be one.
+				packSizes: flag(plugins.has('pack-sizes')),
 				// Whether a shopper may check out without signing in (D340). The engine refuses
 				// a guest's order when it is off; this lets checkout ask for the sign-in first.
 				// With no plugin list at all (the engine unreachable) it reads as on: the engine
