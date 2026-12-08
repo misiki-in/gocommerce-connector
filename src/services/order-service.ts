@@ -1,10 +1,11 @@
-import type { DigitalDownload, Order, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
+import type { DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toOrderMessage, toReplacementRequest } from '../map'
 import { toMajor } from '../money'
 import { inBrowser, placedOrder, placedOrderForCart, rememberOrder, sessionToken } from '../browser'
 import { BaseService, emptyPage, mediaUrl, toPage } from './base.service'
 import { StoreFacts } from './facts'
+import { toOrderFile } from './order-file-service'
 
 /**
  * The gateways whose webhook a store sets up by hand, so it can be missing. An order still pending
@@ -96,7 +97,8 @@ export class OrderService extends BaseService {
 	private async withInvoice(order: Order, token?: string) {
 		const mapped = toOrder(order)
 		const unpaid = ['pending', 'failed'].includes(order.payment_status) && !order.partial_cod?.advance_paid
-		if (!token || unpaid) return { ...mapped, downloads: null }
+		const files = token ? this.files(order.number, token) : Promise.resolve(null)
+		if (!token || unpaid) return { ...mapped, downloads: null, files: await files }
 		const path = `/x/invoices/${encodeURIComponent(order.number)}`
 		const [issued, downloads] = await Promise.all([
 			this.data(path, { query: { token } }).then(
@@ -106,7 +108,28 @@ export class OrderService extends BaseService {
 			this.downloads(order.number, token),
 		])
 		const invoiceLink = issued ? this.engineURL(path, { token, ...(this.store ? { store: this.store } : {}) }) : null
-		return { ...mapped, invoiceLink, downloads }
+		return { ...mapped, invoiceLink, downloads, files: await files }
+	}
+
+	/**
+	 * The files the shopper sent with the order (ext/order-files, D444), each with a link that opens
+	 * it and one that saves it, or null from a store without the module. The links carry the order's
+	 * key, as the invoice link does: they are for this shopper's own page, never for sharing.
+	 */
+	private async files(number: string, token: string) {
+		const res = await this.data<{ files: OrderFileRecord[] | null }>(`/x/order-files/orders/${encodeURIComponent(number)}`, {
+			query: { token },
+		}).catch(() => null)
+		if (!res) return null
+		const store = this.store ? { store: this.store } : {}
+		return (res.files ?? []).map((f) => {
+			const path = `/x/order-files/orders/${encodeURIComponent(number)}/files/${f.id}`
+			return {
+				...toOrderFile(f),
+				url: this.engineURL(path, { token, ...store }),
+				downloadUrl: this.engineURL(path, { token, download: '1', ...store }),
+			}
+		})
 	}
 
 	/**
