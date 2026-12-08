@@ -491,12 +491,16 @@ export type ReplacementOffer = {
 	requests: ReplacementRequest[] | null
 	/** By order line id, the same-price, in-stock variants a line can be exchanged for (D383). Absent when the store takes no exchanges. */
 	exchange?: Record<string, { variant_id: number; label: string }[]> | null
+	/** The store's own reasons; a request must name one of them (D501). Absent when the store lists none. */
+	reasons?: string[] | null
 }
 
 export type ReplacementRequest = {
 	id: number
 	kind: 'replacement' | 'return' | 'exchange'
 	status: 'pending' | 'approved' | 'rejected'
+	/** The reason chosen from the store's list (D501). D483's `reason` (damaged, wrong, missing) is another field. */
+	policy_reason?: string
 	lines: { order_line_id: number; quantity: number; title?: string; exchange_variant_id?: number; exchange_label?: string }[]
 	description: string
 	photos: string[] | null
