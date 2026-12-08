@@ -139,7 +139,7 @@ export class BaseService {
 			headers.Authorization = `Bearer ${token}`
 		} else if (!headers.Authorization) {
 			// A signed-in shopper's reads carry their session too: a members-only shop's engine
-			// answers a read with no session without prices (GoCommerce D447).
+			// answers a read with no session without prices (GoCommerce D449).
 			const token = sessionToken()
 			if (token) headers.Authorization = `Bearer ${token}`
 		}

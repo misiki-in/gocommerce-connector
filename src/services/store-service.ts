@@ -267,10 +267,10 @@ export class StoreService extends BaseService {
 				isGuestCheckout: flag((!plugins.size || plugins.has('guest-checkout')) && !plugins.has('sign-in-to-shop')),
 				// D341: only signed-in customers may browse, so the storefront puts a sign-in screen
 				// in front of its shopping pages. The engine refuses a guest's order either way.
-				// D447: unless the store shows its products, when guests browse and see no prices.
+				// D449: unless the store shows its products, when guests browse and see no prices.
 				signInToShop: flag(plugins.has('sign-in-to-shop') && members.show_products !== true),
 				pricesForMembers: flag(plugins.has('sign-in-to-shop') && members.show_products === true),
-				// D447: no new accounts from the storefront; the store adds its customers.
+				// D449: no new accounts from the storefront; the store adds its customers.
 				closedSignups: flag(plugins.has('sign-in-to-shop') && members.close_signups === true),
 				// D445: the robot check on the contact, enquiry and dealer forms. The site key is
 				// public; the secret stays in the engine, which checks each form's token.

@@ -72,7 +72,7 @@ test('minor units become the number the storefront renders, per currency', () =>
 	assert.equal(m.toMinor(19.99, 'USD'), 1999, '19.99 * 100 is 1998.999…, and must round, not truncate')
 	assert.equal(m.toMinor(2500, 'JPY'), 2500)
 	assert.equal(m.toMajor(null), 0)
-	// A members-only shop's guest gets no price (D447): it stays unknown, never 0.
+	// A members-only shop's guest gets no price (D449): it stays unknown, never 0.
 	assert.equal(m.toMajor({ amount_minor: null, currency: 'INR' }), null)
 })
 
@@ -2875,7 +2875,7 @@ test('guest checkout reads the store’s own switch, and stays on when the engin
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.signInToShop, { active: false })
 })
 
-test('a members-only store that shows its products lets guests browse without prices (D447)', async () => {
+test('a members-only store that shows its products lets guests browse without prices (D449)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
