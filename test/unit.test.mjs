@@ -2483,6 +2483,30 @@ test('a product’s add-ons arrive priced, the own price struck and the offer ad
 	assert.equal(addOns[1].inStock, false)
 })
 
+test('a product’s other colours arrive as swatches, each with its link and picture', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const seen = []
+	const svc = new m.ProductService(async (url) => {
+		const u = new URL(String(url))
+		seen.push(u.pathname + u.search)
+		if (u.pathname === '/api/products/slug/kurta-red') return Response.json({ data: product({ id: 9, slug: 'kurta-red' }) })
+		return Response.json({
+			data: [
+				{ product_id: 9, name: 'Red', hex: '#b22222', slug: 'kurta-red', title: 'Kurta, red', status: 'active' },
+				{ product_id: 10, name: '', hex: '', slug: 'kurta-blue', title: 'Kurta, blue', status: 'active', image_url: '/m/b.jpg' },
+			],
+		})
+	})
+	const colours = await svc.listColourLinks({ product: 'kurta-red' })
+	assert.ok(seen.includes('/api/colour-links?product_id=9'))
+	assert.deepEqual(
+		colours.map((c) => [c.productId, c.slug, c.name, c.hex]),
+		[['9', 'kurta-red', 'Red', '#b22222'], ['10', 'kurta-blue', '', '']],
+	)
+	assert.ok(colours[1].thumbnail.endsWith('/m/b.jpg'))
+})
+
 test('an add-on goes into the stored cart by its id', async () => {
 	await withCart(async () => {
 		const bodies = []

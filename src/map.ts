@@ -15,6 +15,7 @@
  */
 import type {
 	AddOn,
+	ColourLink,
 	Address,
 	Cart,
 	CartOffer,
@@ -906,6 +907,21 @@ export function toAddOn(a: AddOn) {
 		regularPrice: toMajor(a.price),
 		hasOffer: !!a.offer_price && a.offer_price.amount_minor < a.price.amount_minor,
 		inStock: a.item.in_stock,
+	}
+}
+
+/**
+ * A colour swatch on a product page (D473): `hex` draws it, and without one
+ * the sibling's `thumbnail` does. `name` may be empty; the title then labels it.
+ */
+export function toColourLink(c: ColourLink) {
+	return {
+		productId: str(c.product_id),
+		slug: c.slug,
+		title: c.title,
+		name: c.name ?? '',
+		hex: c.hex ?? '',
+		thumbnail: mediaUrl(c.image_url ?? null),
 	}
 }
 
