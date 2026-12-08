@@ -1,6 +1,6 @@
 import type { AppliedDiscount, Cart, GiftCardBalance, CartLine, CartOffer, FreeShipping, Order, Product } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { emptyCart, toCart, toCartOffer, toFreeShipping, toProduct } from '../map'
+import { emptyCart, pinQuery, toCart, toCartOffer, toFreeShipping, toProduct } from '../map'
 import { remember } from '../cache'
 import {
 	cartExtras,
@@ -426,7 +426,7 @@ export class CartService extends BaseService {
 	private async rates(id: string): Promise<EngineRate[]> {
 		const ship = cartExtras(id).shippingAddress
 		const quote = await this.data<{ rates: EngineRate[] | null }>('/api/checkout/rates', {
-			query: { cart: id, country: this.addressCountry(id), state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined },
+			query: { cart: id, country: this.addressCountry(id), state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined, ...pinQuery(ship) },
 		})
 		return quote.rates ?? []
 	}
