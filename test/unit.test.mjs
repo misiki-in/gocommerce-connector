@@ -4738,7 +4738,7 @@ test('a paid order lists its downloads, and a link is minted with the key this b
 			return Response.json({ data: order })
 		})
 		const read = await svc.getOrder('GC-2')
-		assert.deepEqual(read.downloads, [{ id: '9', title: 'Guide', filename: 'guide.pdf', size: 300000, downloads: 0, limit: 3, expiresAt: null, status: 'ready' }])
+		assert.deepEqual(read.downloads, [{ id: '9', title: 'Guide', filename: 'guide.pdf', size: 300000, lineId: '1', downloads: 0, used: 0, limit: 3, expiresAt: null, status: 'ready' }])
 		const link = await svc.downloadLink({ orderNo: 'GC-2', id: '9' })
 		assert.equal(new URL(link.url).origin + new URL(link.url).pathname, 'http://engine.test/x/digital/download/abc')
 		assert.ok(asked.includes('POST /x/digital/orders/GC-2/downloads/9 token=key-2'), asked.join('\n'))
@@ -5440,6 +5440,28 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
 
+test('Freshchat is on only with its token and a freshchat.com host (D458)', () => {
+	const of = (settings) => m.freshchat(new Map(settings === undefined ? [] : [['freshchat', { settings }]]))
+	const token = '99198db8-ea46-4f69-a106-4fd0076835b4'
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ token: '' }), { active: false })
+	assert.deepEqual(of({ token: ` ${token} ` }), { active: true, token, host: 'https://wchat.freshchat.com' })
+	assert.deepEqual(of({ token, host: 'Acme-123.in.freshchat.com/' }), { active: true, token, host: 'https://acme-123.in.freshchat.com' })
+	assert.deepEqual(of({ token: `${token}";alert(1)//` }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://wchat.freshchat.com.evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'http://wchat.freshchat.com' }), { active: false })
+})
+
+test('JivoChat is on only with its widget ID (D458)', () => {
+	const of = (settings) => m.jivoChat(new Map(settings === undefined ? [] : [['jivochat', { settings }]]))
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ widget_id: '' }), { active: false })
+	assert.deepEqual(of({ widget_id: ' aBcD3fGh1J ' }), { active: true, widgetId: 'aBcD3fGh1J' })
+	assert.deepEqual(of({ widget_id: 'aBcD3fGh1J/../x' }), { active: false })
+	assert.deepEqual(of({ widget_id: '<script>' }), { active: false })
+})
+
 test('Max chat is on with what the store set, and only plain text and real contacts reach the page (D419)', () => {
 	const of = (settings) => m.maxChat(new Map(settings === undefined ? [] : [['max-chat', { settings }]]))
 	assert.deepEqual(of(undefined), { active: false })
@@ -5486,6 +5508,148 @@ test('the shop’s "What’s New" asks the engine for the newest by name; its ow
 	const usual = asked.find((u) => u.pathname === '/api/products')
 	assert.ok(usual, 'the listing was asked')
 	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
+})
+
+// ---------------------------------------------------------------- order messages, seller ratings, download counts (D448, D452, D453)
+
+function keptOrder(number, token) {
+	const kept = { gocommerce_orders: JSON.stringify([{ number, token, cartId: '' }]) }
+	globalThis.window = {
+		location: { origin: 'http://storefront.test', hostname: 'storefront.test' },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+}
+function forget() {
+	delete globalThis.window
+	delete globalThis.document
+}
+
+test("an order's messages are read with its key, files open through it, and nothing while off", async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const threads = {
+		enabled: true,
+		threads: [
+			{ vendor_id: null, name: 'Shop', messages: [{ id: 1, vendor_id: null, author: 'shopper', body: 'Where is it?', created_at: '2026-12-01T10:00:00Z',
+				files: [{ id: 'k1', filename: 'box.jpg', content_type: 'image/jpeg', size_bytes: 1200 }] }] },
+			{ vendor_id: 4, name: 'Seller A', messages: null },
+		],
+	}
+	const answer = (plugins) => async (url) => {
+		const u = new URL(url)
+		if (u.pathname === '/api/plugins') return Response.json({ data: plugins })
+		if (u.pathname === '/api/orders/GC-7/messages' && u.searchParams.get('token') === 'key-7') return Response.json({ data: threads })
+		return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+	}
+	try {
+		m.clearStoreCache()
+		const got = await new m.OrderService(answer([{ key: 'order-messages' }])).listMessages({ orderNo: 'GC-7' })
+		assert.equal(got.length, 2)
+		assert.deepEqual(got[1], { sellerId: '4', name: 'Seller A', messages: [] })
+		const [msg] = got[0].messages
+		assert.equal(got[0].sellerId, null)
+		assert.deepEqual({ ...msg, files: undefined }, { id: '1', sellerId: null, author: 'shopper', body: 'Where is it?', files: undefined, createdAt: '2026-12-01T10:00:00Z' })
+		assert.equal(msg.files[0].url, 'http://engine.test/api/orders/GC-7/messages/files/k1?token=key-7')
+		assert.equal(msg.files[0].contentType, 'image/jpeg')
+
+		m.clearStoreCache()
+		assert.equal(await new m.OrderService(answer([])).listMessages({ orderNo: 'GC-7' }), null, 'plugin off: no section')
+		m.clearStoreCache()
+		const on = new m.OrderService(answer([{ key: 'order-messages' }]))
+		assert.equal(await on.listMessages({ orderNo: 'GC-8' }), null, 'no key for this order in this browser')
+	} finally {
+		forget()
+	}
+})
+
+test('a message goes as a multipart form with the key, the seller and its files; a refusal keeps its status', async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	let sent
+	try {
+		const svc = new m.OrderService(async (url, init) => {
+			sent = { path: new URL(url).pathname, method: init.method, form: init.body }
+			if (init.body.get('body') === 'big') return Response.json({ error: { code: 'file_too_large', message: 'send at most 3 files of 5 MB' } }, { status: 413 })
+			return Response.json({ data: { id: 5, vendor_id: 4, author: 'shopper', body: init.body.get('body'), created_at: '2026-12-02T00:00:00Z',
+				files: [{ id: 'k9', filename: 'a.pdf', content_type: 'application/pdf', size_bytes: 10 }] } }, { status: 201 })
+		})
+		const file = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })
+		const msg = await svc.postMessage({ orderNo: 'GC-7', body: '  Hello  ', sellerId: '4', files: [file] })
+		assert.equal(sent.path, '/api/orders/GC-7/messages')
+		assert.equal(sent.method, 'POST')
+		assert.equal(sent.form.get('token'), 'key-7')
+		assert.equal(sent.form.get('body'), 'Hello')
+		assert.equal(sent.form.get('vendor_id'), '4')
+		assert.equal(sent.form.getAll('files')[0].name, 'a.pdf')
+		assert.equal(msg.sellerId, '4')
+		assert.equal(msg.files[0].url, 'http://engine.test/api/orders/GC-7/messages/files/k9?token=key-7')
+
+		await svc.postMessage({ orderNo: 'GC-7', body: 'to the store' })
+		assert.equal(sent.form.get('vendor_id'), null, "the store's own thread names no seller")
+
+		await assert.rejects(svc.postMessage({ orderNo: 'GC-7', body: 'big', files: [file] }), (e) => e.status === 413)
+		await assert.rejects(svc.postMessage({ orderNo: 'GC-9', body: 'x' }), /Open this order again/)
+	} finally {
+		forget()
+	}
+})
+
+test("a seller's ratings are read by slug, and a store with them off answers null", async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const seen = []
+	const on = new m.ReviewService(async (url) => {
+		seen.push(url.replace('http://engine.test', ''))
+		return Response.json({ data: { summary: { vendor_id: 4, count: 3, average: 4.3 }, meta: { total: 3 },
+			ratings: [{ id: 2, name: 'Asha', rating: 5, comment: 'Packed with care', created_at: '2026-12-01T00:00:00Z' }, { id: 1, name: 'Ravi', rating: 4, created_at: '2026-11-30T00:00:00Z' }] } })
+	})
+	const got = await on.sellerRatings('seller-a')
+	assert.deepEqual(seen, ['/x/reviews/sellers?vendor=seller-a&limit=5'])
+	assert.equal(got.average, 4.3)
+	assert.equal(got.count, 3)
+	assert.deepEqual(got.ratings[1], { id: '1', name: 'Ravi', rating: 4, comment: '', createdAt: '2026-11-30T00:00:00Z' })
+
+	const off = new m.ReviewService(async () => Response.json({ error: { code: 'not_found', message: 'seller ratings are not open on this store' } }, { status: 404 }))
+	assert.equal(await off.sellerRatings('seller-a'), null)
+	const down = new m.ReviewService(async () => Response.json({ error: { code: 'internal', message: 'boom' } }, { status: 500 }))
+	await assert.rejects(down.sellerRatings('seller-a'))
+})
+
+test("an order's sellers come with whether each can be rated, and a rating is sent once with the order's key", async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const asked = []
+	try {
+		const svc = new m.ReviewService(async (url, init) => {
+			const u = new URL(url)
+			asked.push({ method: init.method, path: u.pathname, token: u.searchParams.get('token'), body: init.body && JSON.parse(init.body) })
+			if (init.method === 'POST') {
+				if (JSON.parse(init.body).vendor === 'rated') return Response.json({ error: { code: 'conflict', message: 'this order has already rated Rated' } }, { status: 409 })
+				return Response.json({ data: { status: 'published' } }, { status: 201 })
+			}
+			return Response.json({ data: { delivered: true, sellers: [
+				{ vendor_id: 4, slug: 'seller-a', name: 'Seller A', can_rate: true },
+				{ vendor_id: 5, slug: 'rated', name: 'Rated', can_rate: false, rating: 5, comment: 'Lovely' },
+			] } })
+		})
+		const got = await svc.orderSellers('GC-7')
+		assert.equal(asked[0].path, '/x/reviews/sellers/orders/GC-7')
+		assert.equal(asked[0].token, 'key-7')
+		assert.deepEqual(got, { delivered: true, sellers: [
+			{ id: '4', slug: 'seller-a', name: 'Seller A', canRate: true, rating: null, comment: '' },
+			{ id: '5', slug: 'rated', name: 'Rated', canRate: false, rating: 5, comment: 'Lovely' },
+		] })
+		assert.equal(await svc.orderSellers('GC-9'), null, 'no key: nothing asked')
+
+		assert.deepEqual(await svc.rateSeller({ orderNo: 'GC-7', vendor: 'seller-a', rating: 4, comment: ' Quick ' }), { status: 'published' })
+		assert.deepEqual(asked.at(-1).body, { number: 'GC-7', token: 'key-7', vendor: 'seller-a', rating: 4, comment: 'Quick' })
+		await assert.rejects(svc.rateSeller({ orderNo: 'GC-7', vendor: 'rated', rating: 5 }), (e) => e.status === 409)
+
+		const off = new m.ReviewService(async () => Response.json({ error: { code: 'not_found', message: 'off' } }, { status: 404 }))
+		assert.equal(await off.orderSellers('GC-7'), null)
+	} finally {
+		forget()
+	}
 })
 
 test('a minimum order quantity crosses on the product and the basket line, 1 when there is none (D436)', () => {

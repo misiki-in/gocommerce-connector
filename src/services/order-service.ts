@@ -1,9 +1,10 @@
-import type { DigitalDownload, Order, Product, ReplacementRequest } from '../engine'
+import type { DigitalDownload, Order, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { toOrder, toReplacementRequest } from '../map'
+import { toOrder, toOrderMessage, toReplacementRequest } from '../map'
 import { toMajor } from '../money'
 import { inBrowser, placedOrder, placedOrderForCart, rememberOrder, sessionToken } from '../browser'
 import { BaseService, emptyPage, mediaUrl, toPage } from './base.service'
+import { StoreFacts } from './facts'
 
 /**
  * The gateways whose webhook a store sets up by hand, so it can be missing. An order still pending
@@ -28,6 +29,8 @@ const VERIFY: Record<string, (reference: string) => string> = {
  * answered without either would be every order in the shop.
  */
 export class OrderService extends BaseService {
+	private readonly facts = new StoreFacts(this._fetch)
+
 	/**
 	 * The order-success page's lookup, by the number and cart in its URL.
 	 *
@@ -122,7 +125,10 @@ export class OrderService extends BaseService {
 			title: d.title,
 			filename: d.filename,
 			size: d.size_bytes,
+			lineId: String(d.order_line_id),
 			downloads: d.downloads,
+			/** The same count as `downloads`, under the name "X of N used" reads (D453). */
+			used: d.downloads,
 			limit: d.download_limit,
 			expiresAt: d.expires_at,
 			status: d.status,
@@ -137,16 +143,74 @@ export class OrderService extends BaseService {
 	 */
 	async downloadLink({ orderNo, id }: { orderNo: string; id: string }) {
 		const number = orderNo.trim()
-		let token = placedOrder(number)?.token
-		if (!token && sessionToken()) {
-			token = (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
-		}
+		const token = await this.orderToken(number)
 		if (!token) throw new GoCommerceError('Open this order again to download its files.', 404, 'not_found')
 		const res = await this.data<{ url: string; expires_at: string }>(
 			`/x/digital/orders/${encodeURIComponent(number)}/downloads/${encodeURIComponent(id)}`,
 			{ method: 'POST', query: { token } },
 		)
 		return { url: this.engineURL(res.url, this.store ? { store: this.store } : undefined), expiresAt: res.expires_at }
+	}
+
+	/**
+	 * An order's message threads (D448): the store's first, then one per seller with lines on it,
+	 * each oldest message first. Null when the store has messages switched off, the order's key is
+	 * not in this browser, or the engine predates them, so the page shows no Messages section.
+	 */
+	async listMessages({ orderNo }: { orderNo: string }) {
+		const number = orderNo.trim()
+		if (!number || !(await this.facts.pluginOn('order-messages'))) return null
+		const token = await this.orderToken(number).catch(() => undefined)
+		if (!token) return null
+		const res = await this.data<OrderMessages>(`/api/orders/${encodeURIComponent(number)}/messages`, {
+			query: { token },
+		}).catch(() => null)
+		if (!res?.enabled) return null
+		return (res.threads ?? []).map((t) => ({
+			sellerId: t.vendor_id === null ? null : String(t.vendor_id),
+			name: t.name,
+			messages: (t.messages ?? []).map((m) => toOrderMessage(m, (key) => this.messageFileUrl(number, key, token))),
+		}))
+	}
+
+	/**
+	 * Writes a message on an order's thread: the store's when `sellerId` is empty, else that
+	 * seller's. Up to three photos (JPEG, PNG, WebP) or PDFs of 5 MB each. A refusal is a
+	 * GoCommerceError with the engine's status: 409 messages off, 413 a file too large, 415 a file
+	 * of another kind, 429 too many messages.
+	 */
+	async postMessage({
+		orderNo,
+		body = '',
+		sellerId,
+		files = [],
+	}: {
+		orderNo: string
+		body?: string
+		sellerId?: string | null
+		files?: Blob[]
+	}) {
+		const number = orderNo.trim()
+		const token = await this.orderToken(number)
+		if (!token) throw new GoCommerceError('Open this order again to send a message.', 404, 'not_found')
+		const form = new FormData()
+		form.set('token', token)
+		form.set('body', body.trim())
+		if (sellerId) form.set('vendor_id', sellerId)
+		for (const f of files) form.append('files', f, (f as File).name || 'file')
+		const m = await this.data<OrderMessage>(`/api/orders/${encodeURIComponent(number)}/messages`, {
+			method: 'POST',
+			body: form,
+		})
+		return toOrderMessage(m, (key) => this.messageFileUrl(number, key, token))
+	}
+
+	/** Where an attachment on an order's messages opens, through the order's key. */
+	messageFileUrl(orderNo: string, key: string, token: string) {
+		return this.engineURL(`/api/orders/${encodeURIComponent(orderNo)}/messages/files/${encodeURIComponent(key)}`, {
+			token,
+			...(this.store ? { store: this.store } : {}),
+		})
 	}
 
 	/**
@@ -157,10 +221,7 @@ export class OrderService extends BaseService {
 	 */
 	async submitUpiReference({ orderNo, reference }: { orderNo: string; reference: string }) {
 		const number = orderNo.trim()
-		let token = placedOrder(number)?.token
-		if (!token && sessionToken()) {
-			token = (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
-		}
+		const token = await this.orderToken(number)
 		if (!token) throw new GoCommerceError('Open this order again to enter its UPI reference.', 404, 'not_found')
 		const order = await this.data<Order>(`/api/orders/${encodeURIComponent(number)}/upi-reference`, {
 			method: 'POST',
