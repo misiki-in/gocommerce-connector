@@ -456,6 +456,8 @@ export type Order = {
 	partial_cod?: PartialCOD | null
 	/** On a signed-in shopper's own order in a store that takes replacement requests (D335). */
 	replacement?: ReplacementOffer | null
+	/** The handover (D472): the code to give the rider, while it is on its way in a store that asks for one, and the rider's photo. */
+	delivery_proof?: { otp?: string; photo_url?: string; otp_verified_at?: string } | null
 	access_token?: string
 	created_at: string
 	updated_at: string
