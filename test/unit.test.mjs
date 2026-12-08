@@ -5191,6 +5191,33 @@ test('checkoutCodPartial opens the gateway the engine names, for the advance', a
 	}
 })
 
+test('a store with Razorpay Hosted Checkout on still takes payment: its redirect answer opens the modal', async () => {
+	quoteBrowser(withPhone)
+	let payment
+	const svc = new m.CheckoutService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (path === '/api/checkout') return Response.json({ data: { methods: [{ code: 'razorpay', name: 'Razorpay' }], currency: 'INR' } })
+		if (path === '/api/checkout/razorpay' || path === '/api/checkout/cod_partial') {
+			return Response.json({ data: { order: { ...cashfreeOrder, payment_provider: 'razorpay' }, payment } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const hosted = { razorpay_order_id: 'order_h1', key_id: 'rzp_test', amount: '9900', currency: 'INR', callback_url: 'https://shop.test/back' }
+		payment = { kind: 'redirect', provider: 'razorpay', reference: 'order_h1', client_data: hosted }
+		assert.deepEqual(await svc.checkoutRazorpay({ cartId: 'cart_q' }), { order_no: 'GC-5', id: 'order_h1', key_id: 'rzp_test', amount: 9900, currency: 'INR' })
+
+		payment = { kind: 'redirect', provider: 'cod_partial', reference: 'order_h1', client_data: { ...hosted, gateway: 'razorpay' } }
+		assert.equal((await svc.checkoutCodPartial({ cartId: 'cart_q' })).id, 'order_h1', 'the part-paid advance opens the same way')
+
+		payment = { kind: 'redirect', provider: 'razorpay', reference: 'x', client_data: {} }
+		await assert.rejects(svc.checkoutRazorpay({ cartId: 'cart_q' }), /own page/, 'a redirect with no Razorpay order is still refused')
+	} finally {
+		leaveBrowser()
+	}
+})
+
 test('a part-paid order is checked at the gateway that took its advance, until the advance is in', async () => {
 	const kept = { gocommerce_orders: JSON.stringify([{ number: 'GC-1', token: 't', cartId: 'c', reference: 'cf_1' }]) }
 	globalThis.window = {

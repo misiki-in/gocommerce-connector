@@ -100,14 +100,14 @@ export class CheckoutService extends BaseService {
 
 	/**
 	 * Razorpay's modal. The engine has already created the Razorpay order; this
-	 * hands the storefront what the modal needs. A store running Razorpay's
-	 * hosted (redirect) mode cannot be driven from this storefront's modal flow,
-	 * and says so rather than opening a modal on an order it cannot pay.
+	 * hands the storefront what the modal needs. With Hosted Checkout on, the
+	 * engine answers `redirect` with the same Razorpay order and no page address;
+	 * the modal pays that order too, and Razorpay's webhook settles it either way.
 	 */
 	async checkoutRazorpay({ cartId }: { cartId?: string; origin?: string } = {}) {
 		const result = await this.place('razorpay', cartId)
 		const data = result.payment.client_data ?? {}
-		if (result.payment.kind !== 'client_action' || !data.razorpay_order_id) {
+		if (!inModal(result.payment) || !data.razorpay_order_id) {
 			throw new GoCommerceError(
 				'This store takes Razorpay payments on Razorpay’s own page, which this storefront does not support yet.',
 				0,
@@ -229,7 +229,7 @@ export class CheckoutService extends BaseService {
 		const result = await this.place('cod_partial', id, origin?.startsWith('https:') ? { return_url: successUrl(origin, id) } : {})
 		const data = result.payment.client_data ?? {}
 		const order_no = result.order.number
-		if (result.payment.kind === 'client_action' && data.gateway === 'razorpay' && data.razorpay_order_id) {
+		if (inModal(result.payment) && data.gateway === 'razorpay') {
 			return { gateway: 'razorpay' as const, order_no, id: data.razorpay_order_id, key_id: data.key_id, amount: Number(data.amount), currency: data.currency }
 		}
 		if (result.payment.kind === 'client_action' && data.gateway === 'cashfree' && data.payment_session_id) {
@@ -514,13 +514,22 @@ export class CheckoutService extends BaseService {
 				}).catch(() => undefined)
 			}
 		}
-		const reopenable = result.payment.kind === 'client_action'
+		const reopenable = inModal(result.payment)
 		saveCartExtras(id, { attempt: reopenable ? { key, body: `${code}:${serialised}`, placed: sent } : null })
 		if (reopenable && result.order.payment_status === 'paid') {
 			throw new GoCommerceError(`Order ${result.order.number} is already paid, so there is nothing more to pay.`, 409, 'already_paid')
 		}
 		return result
 	}
+}
+
+/**
+ * Whether the answer opens in the gateway's own window on this page. Razorpay with Hosted Checkout
+ * on answers `redirect` with no page address, only its order: that order opens in Razorpay's window
+ * just the same, so a store with the setting on can still take payments.
+ */
+function inModal(payment: { kind: string; client_data?: Record<string, any> | null }) {
+	return payment.kind === 'client_action' || (payment.kind === 'redirect' && !!payment.client_data?.razorpay_order_id)
 }
 
 /** The engine's gateways that take payment on their own hosted page. */

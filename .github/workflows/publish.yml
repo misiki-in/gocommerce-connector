@@ -59,10 +59,27 @@ jobs:
         run: npm run build
       - if: steps.version.outputs.publish == 'true'
         run: node --test test/unit.test.mjs
+      # npm publish moves "latest" to whatever it publishes, so a version that
+      # lands after a higher one (0.93.0 after 0.94.0, 8 Dec 2026) goes out under
+      # the "older" tag instead, and latest stays on the highest version.
       - if: steps.version.outputs.publish == 'true'
-        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          current=$(npm view "$name" dist-tags.latest 2>/dev/null || echo 0.0.0)
+          newer=$(node -e '
+            const p = v => v.split("-")[0].split(".").map(Number);
+            const [a, b] = [p(process.argv[1]), p(process.argv[2])];
+            for (let i = 0; i < 3; i++) if (a[i] !== b[i]) { console.log(a[i] > b[i]); process.exit(0) }
+            console.log(false);' "$version" "$current")
+          if [ "$newer" = "true" ]; then
+            npm publish --provenance --access public
+          else
+            echo "latest is $current, higher than $version: publishing under the 'older' tag."
+            npm publish --provenance --access public --tag older
+          fi
       # Point "latest" at this version (owner, 8 Dec 2026: overlapping runs had
       # left it behind). It runs on every push and manual run, published now or
       # earlier, and only ever moves "latest" forward, so re-running an old
