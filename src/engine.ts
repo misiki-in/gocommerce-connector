@@ -283,6 +283,10 @@ export type CartOffer = {
 	free_shipping?: boolean
 	remaining?: Money
 	reason?: string
+	/** Buy X get Y (engine D466): how many to buy and get, and the bag lines it marks when it applies. */
+	buy_quantity?: number
+	get_quantity?: number
+	lines?: DiscountedLine[]
 	/** Checkout applies it by itself when no code is typed (D179); absent on an engine before it. */
 	auto_apply?: boolean
 }
@@ -314,13 +318,22 @@ export type Cart = {
 }
 
 /** What `PUT /api/carts/{token}/discount` answers: a preview, re-decided at checkout. */
+/** The units a buy-X-get-Y offer took off one bag line (engine D466); the amounts add up to the discount. */
+export type DiscountedLine = {
+	line_id: number
+	quantity: number
+	amount_minor: number
+}
+
 export type AppliedDiscount = {
 	discount_id: number
 	code?: string
 	title: string
-	kind: 'percentage' | 'fixed' | 'free_shipping'
+	kind: 'percentage' | 'fixed' | 'free_shipping' | 'buy_x_get_y'
 	amount_minor: number
 	free_shipping?: boolean
+	/** Buy X get Y only: which bag lines its units came off. */
+	lines?: DiscountedLine[]
 }
 
 /** What `PUT /api/carts/{token}/gift-card` answers (D250): enough to show what is left, nothing about whose it is. */

@@ -189,6 +189,45 @@ test('a cart carries its lines with string ids, selected for checkout', () => {
 	assert.equal('message' in c, false, 'the storefront discards a cart that has a message key')
 })
 
+test('a buy-X-get-Y offer and a typed code name the bag lines they mark (engine D466)', () => {
+	const o = m.toCartOffer(
+		{
+			code: 'B2G1',
+			title: 'Buy 2 get 1',
+			kind: 'buy_x_get_y',
+			value_bp: 10000,
+			applies: true,
+			amount: money(2500),
+			auto_apply: true,
+			buy_quantity: 2,
+			get_quantity: 1,
+			lines: [{ line_id: 5, quantity: 1, amount_minor: 2500 }],
+		},
+		'INR',
+	)
+	assert.equal(o.buyQty, 2)
+	assert.equal(o.getQty, 1)
+	assert.equal(o.value, 100)
+	assert.deepEqual(o.lines, [{ lineId: '5', qty: 1, amount: 25 }])
+	const plain = m.toCartOffer({ code: 'TEN', title: 'Ten', kind: 'percentage', value_bp: 1000, applies: true }, 'INR')
+	assert.deepEqual(plain.lines, [])
+	assert.equal(plain.buyQty, 0)
+
+	const c = m.toCart(cart(), {
+		discount: {
+			discount_id: 1,
+			code: 'B2G1',
+			title: 'Buy 2 get 1',
+			kind: 'buy_x_get_y',
+			amount_minor: 2500,
+			lines: [{ line_id: 5, quantity: 1, amount_minor: 2500 }],
+		},
+	})
+	assert.deepEqual(c.discountLines, [{ lineId: '5', qty: 1, amount: 25 }])
+	assert.equal(c.total, 25)
+	assert.deepEqual(m.toCart(cart()).discountLines, [])
+})
+
 test('a basket of downloads needs no delivery address; one parcel in it does (D254)', () => {
 	const line = cart().line_items[0]
 	const ebook = { ...line, id: 6, sku: 'GUIDE-PDF', requires_shipping: false }
