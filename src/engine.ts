@@ -60,6 +60,20 @@ export type Variant = {
 	image?: VariantImage
 	position: number
 	metadata?: Record<string, unknown>
+	/** The boxes and cartons the variant is also sold in (D485); absent while the store's Pack sizes switch is off. */
+	packs?: VariantPack[]
+}
+
+/** One pack a variant is sold in (D485). `available` counts whole packs; `price` is its own or units × the unit price. */
+export type VariantPack = {
+	id: number
+	name: string
+	units: number
+	price: Money
+	own_price: boolean
+	sku?: string
+	available: number
+	in_stock: boolean
 }
 
 export type ProductOption = {
@@ -164,6 +178,10 @@ export type CartLine = {
 	gift_wrap_qty?: number
 	/** The product's minimum order quantity, counted across its variants (D436); absent when it has none. */
 	min_quantity?: number
+	/** The pack the line is bought as (D485); absent for single units. quantity, unit_price and available are then in packs. */
+	pack_id?: number
+	pack_name?: string
+	pack_units?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
@@ -342,6 +360,9 @@ export type OrderLine = {
 	ships_from?: string
 	/** How many of the line were gift-wrapped and charged for (D433). */
 	gift_wrap_qty?: number
+	/** The pack the line was bought as (D485), copied at checkout; absent for single units. */
+	pack_name?: string
+	pack_units?: number
 	/** `design` is a copy of the design a line was made to (D162), kept whatever later happens to it. */
 	metadata?: { design?: { id: string; preview_url: string } } & Record<string, unknown>
 }

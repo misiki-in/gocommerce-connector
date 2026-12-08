@@ -5731,3 +5731,66 @@ test('the store record says when order again and quick order are on (D484)', asy
 	plugins = []
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.quickOrder, { active: false })
 })
+
+test('a variant carries its boxes and cartons, and none while the switch is off (D485)', () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', available: 3, in_stock: true }
+	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, available: 0, in_stock: false }] }), product(), false)
+	assert.deepEqual(v.packs, [
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false },
+	])
+	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
+})
+
+test('a pack line in the bag and on the order says its pack and units; a single line says none (D485)', () => {
+	const l = m.toCartLine(cartLine({ quantity: 2, pack_id: 5, pack_name: 'Box of 12', pack_units: 12 }))
+	assert.deepEqual([l.qty, l.packId, l.packName, l.packUnits], [2, '5', 'Box of 12', 12])
+	const single = m.toCartLine(cartLine())
+	assert.deepEqual([single.packId, single.packName, single.packUnits], [null, null, null])
+
+	const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: money(54000, 'INR'), shipping: money(0, 'INR'), discount: money(0, 'INR'), tax: money(0, 'INR'), tax_inclusive: true, total: money(54000, 'INR'), refunded: money(0, 'INR'), address: {}, created_at: '', updated_at: '',
+		line_items: [
+			{ id: 1, sku: 'TEE', title: 'Tee', quantity: 2, shipped_quantity: 0, unit_price: money(27000, 'INR'), total: money(54000, 'INR'), pack_name: 'Box of 12', pack_units: 12 },
+			{ id: 2, sku: 'TEE', title: 'Tee', quantity: 1, shipped_quantity: 0, unit_price: money(2500, 'INR'), total: money(2500, 'INR') },
+		] }
+	const lines = m.toOrder(order).lineItems
+	assert.deepEqual([lines[0].packName, lines[0].packUnits], ['Box of 12', 12])
+	assert.deepEqual([lines[1].packName, lines[1].packUnits], [null, null])
+})
+
+test('adding a pack sends its id beside the variant, and a single add sends none (D485)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const posts = []
+		const svc = new m.CartService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (init?.method === 'POST') posts.push([path, init.body && JSON.parse(init.body)])
+			if (path === '/api/carts') return Response.json({ data: { id: 'cart1', status: 'open', currency: 'INR', line_items: [] } })
+			return Response.json({ data: { id: 'cart1', status: 'open', currency: 'INR', line_items: [cartLine({ quantity: 2, pack_id: 5, pack_name: 'Box of 12', pack_units: 12 })] } })
+		})
+		const cart = await svc.addToCart({ variantId: '11', packId: '5', qty: 2 })
+		assert.equal(cart.lineItems[0].packName, 'Box of 12')
+		await svc.addToCart({ variantId: '11', qty: 1 })
+		assert.deepEqual(posts.filter((p) => p[0].endsWith('/line-items')).map((p) => p[1]), [
+			{ variant_id: 11, quantity: 2, pack_id: 5 },
+			{ variant_id: 11, quantity: 1 },
+		])
+	})
+})
+
+test('the store record says when pack sizes are on (D485)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'pack-sizes', title: 'Pack sizes', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.packSizes, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.packSizes, { active: false })
+})

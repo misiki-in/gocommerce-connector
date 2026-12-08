@@ -69,7 +69,8 @@ export class CartService extends BaseService {
 	 * `qty` is a change, not a total: +1 from a product page, −1 from a card's
 	 * minus button. With no cart yet, one is opened and remembered. A
 	 * `designId` from `customizerService.saveDesign` makes the variant to the
-	 * shopper's design, on a line of its own.
+	 * shopper's design, on a line of its own. A `packId` (D485) buys the
+	 * variant's box or carton, on a line of its own, and `qty` counts packs.
 	 */
 	async addToCart({
 		cartId,
@@ -77,6 +78,7 @@ export class CartService extends BaseService {
 		qty = 1,
 		variantId,
 		designId,
+		packId,
 	}: {
 		cartId?: string | null
 		lineId?: string | null
@@ -84,6 +86,7 @@ export class CartService extends BaseService {
 		productId?: string
 		variantId?: string
 		designId?: string
+		packId?: string | null
 	}) {
 		let id = clean(cartId) ?? storedCartId()
 		if (lineId && id) {
@@ -97,7 +100,12 @@ export class CartService extends BaseService {
 		if (qty === REMOVE || Number(qty) <= 0) return this.getCartByCartId(id)
 		if (!variantId) throw new GoCommerceError('Please choose an option before adding this to your bag.', 400)
 		if (!id) id = await this.open()
-		const body = { variant_id: Number(variantId), quantity: Number(qty), ...(designId ? { design_id: designId } : {}) }
+		const body = {
+			variant_id: Number(variantId),
+			quantity: Number(qty),
+			...(designId ? { design_id: designId } : {}),
+			...(packId ? { pack_id: Number(packId) } : {}),
+		}
 		try {
 			return await this.present(
 				await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}/line-items`, { method: 'POST', body }),
