@@ -13,6 +13,16 @@ on:
     paths: [package.json]
   workflow_dispatch:
 
+# One publish at a time: several quick merges otherwise run side by side and
+# can race on the registry (8 Dec 2026). A running publish is never cancelled,
+# but GitHub keeps only one pending run per group: a newer one replaces it, so
+# a version merged in between can be skipped. Wait for each Publish to finish
+# before merging the next version; re-run a skipped one, or dispatch it on
+# that commit.
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
 permissions:
   contents: write
   id-token: write
@@ -53,6 +63,31 @@ jobs:
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Point "latest" at this version (owner, 8 Dec 2026: overlapping runs had
+      # left it behind). It runs on every push and manual run, published now or
+      # earlier, and only ever moves "latest" forward, so re-running an old
+      # commit cannot send installs back to an older release.
+      - name: point latest at this version
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if ! npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is not on npm yet; latest left alone."
+            exit 0
+          fi
+          current=$(npm view "$name" dist-tags.latest 2>/dev/null || echo 0.0.0)
+          newer=$(node -e '
+            const p = v => v.split("-")[0].split(".").map(Number);
+            const [a, b] = [p(process.argv[1]), p(process.argv[2])];
+            for (let i = 0; i < 3; i++) if (a[i] !== b[i]) { console.log(a[i] > b[i]); process.exit(0) }
+            console.log(false);' "$version" "$current")
+          if [ "$newer" = "true" ]; then
+            npm dist-tag add "$name@$version" latest
+          else
+            echo "latest is $current; $version is not newer, so latest stays."
+          fi
       - name: GitHub release
         if: steps.version.outputs.publish == 'true'
         env:
