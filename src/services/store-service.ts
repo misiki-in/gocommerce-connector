@@ -176,7 +176,7 @@ export class StoreService extends BaseService {
 	}
 
 	private async live(): Promise<Record<string, unknown>> {
-		const [ready, plugins, menus, base, profile, ships] = await Promise.all([
+		const [ready, plugins, menus, base, profile, ships, sellers] = await Promise.all([
 			this.facts.ready(),
 			this.facts.plugins().catch(() => new Map()),
 			new MenuService(this._fetch).engineMenus(),
@@ -184,6 +184,7 @@ export class StoreService extends BaseService {
 			this.facts.profile().catch(() => null),
 			// An engine without the route rules nothing out.
 			this.facts.shipsTo().catch(() => ({ everywhere: true, countries: [] as string[] })),
+			this.facts.hasSellers(),
 		])
 		const code = ready.currency
 		const sameCurrency = (base.currency?.code ?? base.currencyCode) === code
@@ -247,6 +248,10 @@ export class StoreService extends BaseService {
 				locationBar: flag(plugins.has('location-bar')),
 				// D414: the home page's category row on phones, the same way.
 				categoryRow: flag(plugins.has('category-row')),
+				// The seller pages (/vendors, /store/[slug]) open once the store has a seller.
+				// Not isMultiVendor: that also offers shoppers "Join as a vendor", and a
+				// GoCommerce store creates its sellers itself (D308).
+				marketplace: flag(sellers),
 				// D418: checkout leaves out its free-delivery banner and a zero Shipping line.
 				hideFreeDelivery: flag(plugins.has('hide-free-delivery')),
 				// D484: an order's "Order again" button and the quick-order page. The engine
@@ -294,6 +299,9 @@ export class StoreService extends BaseService {
 				trustBadges: trustBadges(plugins),
 				// BotPenguin's chatbot (GoCommerce D411): the bot's IDs and nothing else.
 				botpenguin: botPenguin(plugins),
+				// Freshchat and JivoChat (GoCommerce D458): the same, their IDs and nothing else.
+				freshchat: freshchat(plugins),
+				jivochat: jivoChat(plugins),
 				// Max, our own chat helper (GoCommerce D419): the store's welcome line and ways to reach it.
 				maxChat: maxChat(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
@@ -380,6 +388,28 @@ function closedOf(plugins: Map<string, { settings?: Record<string, unknown> }> |
 export function botPenguin(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; botId?: string } {
 	const id = String(plugins.get('botpenguin')?.settings?.bot_id ?? '').replace(/\s+/g, '')
 	return plugins.has('botpenguin') && /^[A-Za-z0-9]{20,32}(,[A-Za-z0-9]{20,32}){0,2}$/.test(id) ? { active: true, botId: id } : { active: false }
+}
+
+/**
+ * Freshchat's web messenger (GoCommerce D458): on with its token, a UUID, and the host its script comes
+ * from, which must be a freshchat.com address. Checked again here, as both go into a page.
+ */
+export function freshchat(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; token?: string; host?: string } {
+	const s = plugins.get('freshchat')?.settings
+	const token = String(s?.token ?? '').replace(/\s+/g, '')
+	const raw = String(s?.host ?? '').replace(/\s+/g, '').replace(/\/$/, '').toLowerCase()
+	const host = raw === '' ? 'https://wchat.freshchat.com' : raw.startsWith('https://') ? raw : 'https://' + raw
+	return plugins.has('freshchat') &&
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token) &&
+		/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.freshchat\.com$/.test(host)
+		? { active: true, token, host }
+		: { active: false }
+}
+
+/** JivoChat (GoCommerce D458): on with its widget ID, letters and numbers only. */
+export function jivoChat(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; widgetId?: string } {
+	const id = String(plugins.get('jivochat')?.settings?.widget_id ?? '').replace(/\s+/g, '')
+	return plugins.has('jivochat') && /^[A-Za-z0-9]{6,32}$/.test(id) ? { active: true, widgetId: id } : { active: false }
 }
 
 /**
