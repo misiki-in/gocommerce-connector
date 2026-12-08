@@ -283,6 +283,8 @@ export type CartExtras = {
 	pickup?: boolean
 	/** Gift-wrap the order (D429): only the ask; the engine adds the store's price. */
 	giftWrap?: boolean
+	/** The delivery day and window chosen (D435), sent with checkout; the engine checks and counts it. */
+	deliverySlot?: { date: string; window: string } | null
 	/** The store's checkout questions, answered: question words to answer (D271). */
 	answers?: Record<string, string> | null
 	discount?: AppliedDiscount | null
