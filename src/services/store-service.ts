@@ -319,6 +319,9 @@ export class StoreService extends BaseService {
 				// Freshchat and JivoChat (GoCommerce D458): the same, their IDs and nothing else.
 				freshchat: freshchat(plugins),
 				jivochat: jivoChat(plugins),
+				// Tidio and tawk.to: the same, the IDs their script addresses need and nothing else.
+				tidio: tidio(plugins),
+				tawkTo: tawkTo(plugins),
 				// Max, our own chat helper (GoCommerce D419): the store's welcome line and ways to reach it.
 				maxChat: maxChat(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
@@ -427,6 +430,30 @@ export function freshchat(plugins: Map<string, { settings?: Record<string, unkno
 export function jivoChat(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; widgetId?: string } {
 	const id = String(plugins.get('jivochat')?.settings?.widget_id ?? '').replace(/\s+/g, '')
 	return plugins.has('jivochat') && /^[A-Za-z0-9]{6,32}$/.test(id) ? { active: true, widgetId: id } : { active: false }
+}
+
+/** Tidio: on with its public key, which goes into `code.tidio.co/<key>.js`, so letters and numbers only. */
+export function tidio(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; publicKey?: string } {
+	const key = String(plugins.get('tidio')?.settings?.public_key ?? '').replace(/\s+/g, '')
+	return plugins.has('tidio') && /^[A-Za-z0-9]{20,40}$/.test(key) ? { active: true, publicKey: key } : { active: false }
+}
+
+/**
+ * tawk.to: on with its property ID and widget ID, which go into `embed.tawk.to/<property>/<widget>`.
+ * The shapes are the ones tawk.to's own WordPress plugin checks: 24 hex digits, and up to 50 letters
+ * and numbers for the widget, "default" when the store left it empty.
+ */
+export function tawkTo(plugins: Map<string, { settings?: Record<string, unknown> }>): {
+	active: boolean
+	propertyId?: string
+	widgetId?: string
+} {
+	const s = plugins.get('tawk-to')?.settings
+	const propertyId = String(s?.property_id ?? '').replace(/\s+/g, '')
+	const widgetId = String(s?.widget_id ?? '').replace(/\s+/g, '') || 'default'
+	return plugins.has('tawk-to') && /^[0-9A-Fa-f]{24}$/.test(propertyId) && /^[A-Za-z0-9]{1,50}$/.test(widgetId)
+		? { active: true, propertyId, widgetId }
+		: { active: false }
 }
 
 /**
