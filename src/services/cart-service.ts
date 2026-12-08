@@ -1,10 +1,11 @@
-import type { AppliedDiscount, Cart, GiftCardBalance, CartLine, CartOffer, FreeShipping, Product } from '../engine'
+import type { AppliedDiscount, Cart, GiftCardBalance, CartLine, CartOffer, FreeShipping, Order, Product } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { emptyCart, toCart, toCartOffer, toFreeShipping, toProduct } from '../map'
 import { remember } from '../cache'
 import {
 	cartExtras,
 	forgetCartExtras,
+	placedOrder,
 	rememberCartId,
 	saveCartExtras,
 	sessionToken,
@@ -427,7 +428,62 @@ export class CartService extends BaseService {
 		throw new NotSupportedError('CartService', 'completeCart', 'an order is placed through checkoutService')
 	}
 
+	// ------------------------------------------------------------ many lines at once (D484)
+
+	/**
+	 * Order again: a past order's lines into the bag, at today's prices and stock. `token` is
+	 * the order's access token; left out, it is the one this browser holds (placed here, or
+	 * opened from its email) or the signed-in account's, as orderService.downloadLink finds it.
+	 * Anything that could not go in comes back in `rejected`; the rest is in the bag. Needs the
+	 * store's "Order again and quick order" plugin (`store.plugins.quickOrder`); off, a 404.
+	 */
+	async reorder({ cartId, orderNumber, token }: { cartId?: string | null; orderNumber: string; token?: string | null }) {
+		const number = String(orderNumber).trim()
+		let key = token?.trim() || placedOrder(number)?.token
+		if (!key && sessionToken()) {
+			key = (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
+		}
+		if (!key) throw new GoCommerceError('Open this order again to order it again.', 404, 'not_found')
+		return this.fill(cartId, 'reorder', { order_number: number, token: key })
+	}
+
+	/**
+	 * Quick order: up to 50 lines by SKU or variant id into the bag, each refused one reported
+	 * in `rejected`. Same plugin as `reorder`.
+	 */
+	async addLines({
+		cartId,
+		lines,
+	}: {
+		cartId?: string | null
+		lines: { sku?: string; variantId?: number | string; quantity: number }[]
+	}) {
+		return this.fill(cartId, 'line-items/bulk', {
+			lines: (lines ?? []).map((l) => ({
+				...(l.variantId ? { variant_id: Number(l.variantId) } : {}),
+				...(l.sku ? { sku: String(l.sku).trim() } : {}),
+				quantity: Number(l.quantity),
+			})),
+		})
+	}
+
 	// ------------------------------------------------------------ internals
+
+	private async fill(cartId: string | null | undefined, route: string, body: unknown) {
+		let id = clean(cartId) ?? storedCartId()
+		if (!id) id = await this.open()
+		const post = (cart: string) =>
+			this.data<EngineCartFill>(`/api/carts/${encodeURIComponent(cart)}/${route}`, { method: 'POST', body })
+		let res: EngineCartFill
+		try {
+			res = await post(id)
+		} catch (err) {
+			// The remembered bag was checked out or expired: start a new one, as addToCart does.
+			if (!cartGone(err)) throw err
+			res = await post(await this.open())
+		}
+		return { cart: await this.present(res.cart), rejected: (res.rejected ?? []).map(toRejectedLine) }
+	}
 
 	private async setQuantity(cartId: string, lineId: string | number, qty: number) {
 		const path = `/api/carts/${encodeURIComponent(cartId)}/line-items/${encodeURIComponent(String(lineId))}`
@@ -487,6 +543,31 @@ const keptRate = (r: EngineRate) => ({
 	name: r.name,
 	minor: r.price.amount_minor,
 	currency: r.price.currency,
+})
+
+/**
+ * A line order again or quick order could not put in the bag. `message` is the engine's reason in
+ * words ("only 3 left in stock"); `reason` is for code to branch on.
+ */
+export type LineProblem = {
+	sku: string
+	variantId: string | null
+	quantity: number
+	reason: 'not_found' | 'inactive' | 'insufficient_stock' | 'invalid' | 'gift_card'
+	message: string
+}
+
+type EngineCartFill = {
+	cart: Cart
+	rejected: { sku?: string; variant_id?: number | null; quantity: number; reason: LineProblem['reason']; message: string }[] | null
+}
+
+const toRejectedLine = (r: NonNullable<EngineCartFill['rejected']>[number]): LineProblem => ({
+	sku: r.sku ?? '',
+	variantId: r.variant_id == null ? null : String(r.variant_id),
+	quantity: r.quantity,
+	reason: r.reason,
+	message: r.message,
 })
 
 const clean = (id?: string | null): string | null => (id && id !== 'undefined' && id !== 'null' ? id : null)
