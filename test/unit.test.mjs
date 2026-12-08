@@ -380,6 +380,43 @@ function googleEngine(plugins, answers, seen) {
 	}
 }
 
+test('a file asked for with the order: nothing while off, the asks and the upload while on (D442)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const asks = {
+		order: { label: 'Upload your ID', required: false },
+		products: [{ product_id: 7, label: 'Upload prescription', required: true, accept: 'pdf' }],
+		max_bytes: 10485760,
+	}
+	const asked = []
+	const off = new m.OrderFileService(googleEngine([], { '/x/order-files/asks': asks }, asked))
+	assert.deepEqual(await off.asks([7]), { order: null, products: [], maxBytes: 10485760 })
+	assert.ok(!asked.some((p) => p.startsWith('/x/order-files')), 'nothing is asked of a store with it off')
+
+	m.clearStoreCache()
+	const on = [{ key: 'order-files', title: 'Files with orders', settings: {} }]
+	const svc = new m.OrderFileService(googleEngine(on, { '/x/order-files/asks': asks }))
+	const got = await svc.asks([7, '8'])
+	assert.deepEqual(got.products, [{ productId: '7', label: 'Upload prescription', required: true, accept: 'pdf' }])
+	assert.equal(got.order.label, 'Upload your ID')
+	assert.equal(m.orderFileInputAccept('pdf'), 'application/pdf,.pdf')
+	assert.equal(m.orderFileInputAccept(), 'image/*,application/pdf,.pdf')
+
+	let sent
+	const up = new m.OrderFileService(async (url, init) => {
+		sent = { url: String(url), body: init.body }
+		return Response.json(
+			{ data: { id: 3, line_id: 11, label: 'Upload prescription', filename: 'rx.pdf', content_type: 'application/pdf', size_bytes: 9, created_at: '2026-12-07T10:00:00Z' } },
+			{ status: 201 },
+		)
+	})
+	const f = await up.upload({ cartId: 'tok', lineId: '11', file: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'rx.pdf' })
+	assert.equal(sent.url, 'http://engine.test/x/order-files/carts/tok/files')
+	assert.ok(sent.body instanceof FormData)
+	assert.equal(sent.body.get('line_id'), '11')
+	assert.deepEqual(f, { id: '3', lineId: '11', orderLineId: null, label: 'Upload prescription', filename: 'rx.pdf', contentType: 'application/pdf', size: 9, createdAt: '2026-12-07T10:00:00Z' })
+})
+
 test("Google's rating and reviews are Google's answer, asked for every time, and nothing while off", async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
@@ -535,6 +572,9 @@ test('every service the storefront imports by name is exported', () => {
 		'GoogleReviewService',
 		'customizerService',
 		'CustomizerService',
+		'orderFileService',
+		'OrderFileService',
+		'orderFileInputAccept',
 		'storeService',
 		'menuService',
 		'pageService',
@@ -825,20 +865,22 @@ test('reading an order on a gateway with a check asks it while the order is unpa
 		return { seen, read: await svc.getOrder('GC-1') }
 	}
 	const GET = 'GET /api/orders/GC-1'
+	// The files sent with the order (D442), read whether it is paid or not.
+	const FILES = 'GET /x/order-files/orders/GC-1'
 	try {
 		let r = await run('paystack', 'pending', 'paid')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paystack/transactions/ref%2F1/verify', GET, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paystack/transactions/ref%2F1/verify', GET, FILES, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
 		assert.equal(r.read.paymentStatus, (await run('cod', 'paid')).read.paymentStatus, 'the paid order is what comes back')
 		r = await run('flutterwave', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-flutterwave/transactions/ref%2F1/verify'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-flutterwave/transactions/ref%2F1/verify', FILES])
 		r = await run('cashfree', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-cashfree/orders/ref%2F1/verify'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-cashfree/orders/ref%2F1/verify', FILES])
 		r = await run('paypal', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paypal/orders/ref%2F1/capture'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paypal/orders/ref%2F1/capture', FILES])
 		r = await run('paystack', 'pending', 500)
-		assert.equal(r.seen.length, 2, 'a failed check still answers with the order')
-		assert.deepEqual((await run('paystack', 'paid')).seen, [GET, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
-		assert.deepEqual((await run('adyen', 'pending')).seen, [GET])
+		assert.equal(r.seen.length, 3, 'a failed check still answers with the order')
+		assert.deepEqual((await run('paystack', 'paid')).seen, [GET, FILES, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
+		assert.deepEqual((await run('adyen', 'pending')).seen, [GET, FILES])
 	} finally {
 		delete globalThis.window
 		delete globalThis.document
@@ -1229,7 +1271,9 @@ test('a guest opens an order with a code, and the browser keeps it', async () =>
 		assert.deepEqual(seen, [
 			'POST http://engine.test/api/orders/GC-000049/code {"contact":"a@example.com"}',
 			'POST http://engine.test/api/orders/GC-000049/code/verify {"code":"0420"}',
+			'GET http://engine.test/x/order-files/orders/GC-000049?token=tok_49 ',
 			'GET http://engine.test/api/orders/GC-000049?token=tok_49 ',
+			'GET http://engine.test/x/order-files/orders/GC-000049?token=tok_49 ',
 		])
 	} finally {
 		delete globalThis.window
@@ -1275,9 +1319,13 @@ test('a guest opens an order with its number and email, or the key in their emai
 		await svc.getOrder('GC-000004')
 		assert.deepEqual(seen, [
 			'POST http://engine.test/api/orders/GC-000050/open {"contact":"a@example.com"}',
+			'GET http://engine.test/x/order-files/orders/GC-000050?token=tok_50 ',
 			'GET http://engine.test/api/orders/GC-000050?token=tok_50 ',
+			'GET http://engine.test/x/order-files/orders/GC-000050?token=tok_50 ',
 			'GET http://engine.test/api/orders/GC-000004?token=key_4 ',
+			'GET http://engine.test/x/order-files/orders/GC-000004?token=key_4 ',
 			'GET http://engine.test/api/orders/GC-000004?token=key_4 ',
+			'GET http://engine.test/x/order-files/orders/GC-000004?token=key_4 ',
 		])
 	} finally {
 		delete globalThis.window
