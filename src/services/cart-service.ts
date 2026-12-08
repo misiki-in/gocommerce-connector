@@ -453,6 +453,30 @@ export class CartService extends BaseService {
 			saveCartExtras(cart.id, { shippingRate: keptRate(now) })
 	}
 
+	/**
+	 * A typed buy-X-get-Y code (engine D466) is priced on the bag's units, so the
+	 * saving kept when it was applied goes stale the moment a quantity moves.
+	 * It is asked again on every read of the bag; a code the bag no longer
+	 * qualifies for comes off, as checkout would refuse it. Other kinds keep
+	 * their kept preview, as before.
+	 */
+	private async repriceBuyXGetY(cart: Cart): Promise<void> {
+		const kept = cartExtras(cart.id).discount
+		if (kept?.kind !== 'buy_x_get_y' || !kept.code || cart.status === 'converted') return
+		try {
+			const now = await this.data<AppliedDiscount>(`/api/carts/${encodeURIComponent(cart.id)}/discount`, {
+				method: 'PUT',
+				body: { code: kept.code, ...(cart.email ? { email: cart.email } : {}) },
+			})
+			saveCartExtras(cart.id, { discount: { ...now, code: now.code || kept.code } })
+		} catch (err) {
+			if (err instanceof GoCommerceError && err.status >= 400 && err.status < 500) {
+				saveCartExtras(cart.id, { discount: null })
+				await this.engine(`/api/carts/${encodeURIComponent(cart.id)}/discount`, { method: 'DELETE' }).catch(() => {})
+			}
+		}
+	}
+
 	/** The payment method is chosen at checkout, by which checkout route is called. */
 	async updateCartPaymentMethod({ cartId }: { cartId?: string; paymentMethod?: string }) {
 		return this.getCartByCartId(clean(cartId) ?? storedCartId())
@@ -551,6 +575,7 @@ export class CartService extends BaseService {
 		const products = new Map<number, Product | null>()
 		await Promise.all([
 			this.repriceRate(cart),
+			this.repriceBuyXGetY(cart),
 			...ids.map(async (pid) => {
 				products.set(pid, await this.productFor(pid))
 			}),
