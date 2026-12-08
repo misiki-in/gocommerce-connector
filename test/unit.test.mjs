@@ -5980,3 +5980,12 @@ test('bookings: the slots of a product are read and the chosen one is held for i
 		['PUT', '/x/bookings/carts/cart_b/bookings', { variant_id: 7, date: '2026-12-12', time: '10:00' }],
 	])
 })
+
+test('an order carries its proof of delivery: the code while it is on its way, and the rider’s photo (D472)', () => {
+	m.BaseService.setCredentials({ apiUrl: 'https://engine.test', proxyPath: undefined })
+	const o = m.toOrder({ ...cashfreeOrder, delivery_proof: { otp: '0427', photo_url: '/media/stores/s/abc.jpg' } })
+	// The photo is the engine's, so it is fetched from the engine, not the storefront.
+	assert.deepEqual(o.deliveryProof, { otp: '0427', photoUrl: 'https://engine.test/media/stores/s/abc.jpg', otpVerifiedAt: null })
+	m.BaseService.setCredentials({ apiUrl: undefined })
+	assert.equal(m.toOrder(cashfreeOrder).deliveryProof, null)
+})
