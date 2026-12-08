@@ -5653,6 +5653,53 @@ test('JivoChat is on only with its widget ID (D458)', () => {
 	assert.deepEqual(of({ widget_id: '<script>' }), { active: false })
 })
 
+test('Tidio is on only with a well-formed public key', () => {
+	const of = (settings) => m.tidio(new Map(settings === undefined ? [] : [['tidio', { settings }]]))
+	const key = 'abcdefghijklmnopqrstuvwxyz012345'
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ public_key: '' }), { active: false })
+	assert.deepEqual(of({ public_key: ` ${key} ` }), { active: true, publicKey: key })
+	assert.deepEqual(of({ public_key: `${key}.js?x=1` }), { active: false })
+	assert.deepEqual(of({ public_key: '"><script>alert(1)</script>' }), { active: false })
+})
+
+test('tawk.to is on only with a property ID and a widget ID, "default" when the widget is empty', () => {
+	const of = (settings) => m.tawkTo(new Map(settings === undefined ? [] : [['tawk-to', { settings }]]))
+	const property = '5f1a2b3c4d5e6f7a8b9c0d1e'
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ property_id: '' }), { active: false })
+	assert.deepEqual(of({ property_id: property }), { active: true, propertyId: property, widgetId: 'default' })
+	assert.deepEqual(of({ property_id: ` ${property} `, widget_id: '1abc2def3' }), { active: true, propertyId: property, widgetId: '1abc2def3' })
+	assert.deepEqual(of({ property_id: property, widget_id: '../x' }), { active: false })
+	assert.deepEqual(of({ property_id: 'not-a-property-id-at-all!', widget_id: 'default' }), { active: false })
+})
+
+test('Tidio and tawk.to reach the store record only while they are on', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: { tidio: { active: true }, tawkTo: { active: true } } }))
+	let plugins = [
+		{ key: 'tidio', title: 'Tidio', settings: { public_key: 'abcdefghijklmnopqrstuvwxyz012345' } },
+		{ key: 'tawk-to', title: 'tawk.to', settings: { property_id: '5f1a2b3c4d5e6f7a8b9c0d1e', widget_id: 'default' } },
+	]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	let store = await svc.getStoreByIdOrDomain()
+	assert.deepEqual(store.plugins.tidio, { active: true, publicKey: 'abcdefghijklmnopqrstuvwxyz012345' })
+	assert.deepEqual(store.plugins.tawkTo, { active: true, propertyId: '5f1a2b3c4d5e6f7a8b9c0d1e', widgetId: 'default' })
+
+	// Off on the engine, each is off here, whatever the static record says.
+	m.clearStoreCache()
+	plugins = []
+	store = await svc.getStoreByIdOrDomain()
+	assert.deepEqual(store.plugins.tidio, { active: false })
+	assert.deepEqual(store.plugins.tawkTo, { active: false })
+})
+
 test('Max chat is on with what the store set, and only plain text and real contacts reach the page (D419)', () => {
 	const of = (settings) => m.maxChat(new Map(settings === undefined ? [] : [['max-chat', { settings }]]))
 	assert.deepEqual(of(undefined), { active: false })
