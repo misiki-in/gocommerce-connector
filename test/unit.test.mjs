@@ -5056,6 +5056,13 @@ test('a replacement request goes as the signed-in shopper, photos and all, and r
 		assert.equal(sent.init.body.get('lines'), '[{"order_line_id":31,"quantity":1,"exchange_variant_id":8}]')
 		assert.equal(m.toReplacementRequest({ ...request, kind: 'exchange', lines: [{ order_line_id: 31, quantity: 1, title: 'Lamp', exchange_label: 'M' }] }).lines[0].exchangeLabel, 'M')
 
+		// The store's reasons (D501): offered on the order, the chosen one sent and read back.
+		assert.deepEqual(m.toReplacementOffer({ open_until: null, max_photos: 5, requests: [], reasons: ['Damaged', 'Wrong item'] }).reasons, ['Damaged', 'Wrong item'])
+		assert.deepEqual(offer.reasons, [], 'a store with no list asks for no reason')
+		await svc.requestReplacement({ orderNo: 'GC-000070', lines: [{ lineId: '31', qty: 1 }], description: 'Cracked', reason: ' Damaged ' })
+		assert.equal(sent.init.body.get('reason'), 'Damaged')
+		assert.equal(m.toReplacementRequest({ ...request, reason: 'Damaged' }).reason, 'Damaged')
+		assert.equal(got.reason, null)
 		// A return reads as returned once the store records it back (D355).
 		assert.equal(got.returned, false)
 		assert.equal(m.toReplacementRequest({ ...request, kind: 'return', return_id: 9 }).returned, true)

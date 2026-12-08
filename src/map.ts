@@ -935,6 +935,8 @@ export function toReplacementRequest(r: ReplacementRequest) {
 		id: str(r.id),
 		kind: r.kind,
 		status: r.status,
+		/** The reason chosen from the store's list (D501); null when it asked for none. */
+		reason: r.reason || null,
 		lines: arr(r.lines).map((l) => ({
 			lineId: str(l.order_line_id),
 			qty: l.quantity,
@@ -961,6 +963,8 @@ export function toReplacementOffer(o: ReplacementOffer | null | undefined) {
 		photoRequired: !!o.photo_required,
 		replacementOnly: !!o.replacement_only,
 		maxPhotos: o.max_photos || 5,
+		/** The store's reasons; when not empty, a request names one of them (D501). */
+		reasons: arr(o.reasons) as string[],
 		requests: arr(o.requests).map(toReplacementRequest),
 		/** By `lineItems[].id`, what each line can be exchanged for. Empty when the store takes no exchanges (D383). */
 		exchange: Object.fromEntries(

@@ -244,15 +244,19 @@ export class OrderService extends BaseService {
 		description,
 		photos = [],
 		kind = 'replacement',
+		reason = '',
 	}: {
 		orderNo: string
 		lines: { lineId: string; qty: number; variantId?: string }[]
 		description: string
 		photos?: Blob[]
 		kind?: 'replacement' | 'return' | 'exchange'
+		/** One of `order.replacement.reasons`, required when the store lists any (D501). */
+		reason?: string
 	}) {
 		const body = new FormData()
 		body.set('kind', kind)
+		if (reason.trim()) body.set('reason', reason.trim())
 		body.set('description', description.trim())
 		body.set(
 			'lines',
