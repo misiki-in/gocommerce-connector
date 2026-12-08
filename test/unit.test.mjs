@@ -207,6 +207,7 @@ test('a buy-X-get-Y offer and a typed code name the bag lines they mark (engine 
 	)
 	assert.equal(o.buyQty, 2)
 	assert.equal(o.getQty, 1)
+	assert.equal(o.value, 100)
 	assert.deepEqual(o.lines, [{ lineId: '5', qty: 1, amount: 25 }])
 	const plain = m.toCartOffer({ code: 'TEN', title: 'Ten', kind: 'percentage', value_bp: 1000, applies: true }, 'INR')
 	assert.deepEqual(plain.lines, [])

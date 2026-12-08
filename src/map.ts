@@ -899,8 +899,9 @@ export function toCartOffer(o: CartOffer, currency: string) {
 		title: o.title,
 		isPercent,
 		freeShipping: o.kind === 'free_shipping',
-		/** The percentage for a percentage code, the amount for a fixed one. */
-		value: isPercent ? (o.value_bp ?? 0) / 100 : minorToMajor(o.value_minor ?? 0, currency),
+		/** The percentage for a percentage code, the amount for a fixed one; for buy X get Y, the percentage off what the shopper gets (100 is free). */
+		value:
+			isPercent || o.kind === 'buy_x_get_y' ? (o.value_bp ?? 0) / 100 : minorToMajor(o.value_minor ?? 0, currency),
 		minAmount: o.min_subtotal_minor ? minorToMajor(o.min_subtotal_minor, currency) : null,
 		applies: o.applies,
 		amount: o.amount ? toMajor(o.amount) : null,
