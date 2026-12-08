@@ -1,4 +1,5 @@
 import { keep, recall } from '../cache'
+import { setMembersPrices } from './base.service'
 import type { StorePassAnswer, StoreProfile } from '../engine'
 import { GoCommerceError } from '../errors'
 import { toMinor } from '../money'
@@ -176,7 +177,7 @@ export class StoreService extends BaseService {
 	}
 
 	private async live(): Promise<Record<string, unknown>> {
-		const [ready, plugins, menus, base, profile, ships] = await Promise.all([
+		const [ready, plugins, menus, base, profile, ships, sellers] = await Promise.all([
 			this.facts.ready(),
 			this.facts.plugins().catch(() => new Map()),
 			new MenuService(this._fetch).engineMenus(),
@@ -184,10 +185,13 @@ export class StoreService extends BaseService {
 			this.facts.profile().catch(() => null),
 			// An engine without the route rules nothing out.
 			this.facts.shipsTo().catch(() => ({ everywhere: true, countries: [] as string[] })),
+			this.facts.hasSellers(),
 		])
 		const code = ready.currency
 		const sameCurrency = (base.currency?.code ?? base.currencyCode) === code
 		const flag = (on: boolean) => ({ ...(on ? { active: true } : { active: false }) })
+		const members = (plugins.get('sign-in-to-shop')?.settings ?? {}) as Record<string, unknown>
+		setMembersPrices(plugins.has('sign-in-to-shop') && members.show_products === true)
 		const basePlugins = (base.plugins ?? {}) as Record<string, Record<string, unknown>>
 		return {
 			// Only what the owner filled in: an empty name keeps the static one.
@@ -247,8 +251,17 @@ export class StoreService extends BaseService {
 				locationBar: flag(plugins.has('location-bar')),
 				// D414: the home page's category row on phones, the same way.
 				categoryRow: flag(plugins.has('category-row')),
+				// The seller pages (/vendors, /store/[slug]) open once the store has a seller.
+				// Not isMultiVendor: that also offers shoppers "Join as a vendor", and a
+				// GoCommerce store creates its sellers itself (D308).
+				marketplace: flag(sellers),
 				// D418: checkout leaves out its free-delivery banner and a zero Shipping line.
 				hideFreeDelivery: flag(plugins.has('hide-free-delivery')),
+				// D484: an order's "Order again" button and the quick-order page. The engine
+				// refuses both routes while it is off.
+				quickOrder: flag(plugins.has('quick-order')),
+				// D485: products carry their boxes and cartons, and a bag line can be one.
+				packSizes: flag(plugins.has('pack-sizes')),
 				// Whether a shopper may check out without signing in (D340). The engine refuses
 				// a guest's order when it is off; this lets checkout ask for the sign-in first.
 				// With no plugin list at all (the engine unreachable) it reads as on: the engine
@@ -256,7 +269,17 @@ export class StoreService extends BaseService {
 				isGuestCheckout: flag((!plugins.size || plugins.has('guest-checkout')) && !plugins.has('sign-in-to-shop')),
 				// D341: only signed-in customers may browse, so the storefront puts a sign-in screen
 				// in front of its shopping pages. The engine refuses a guest's order either way.
-				signInToShop: flag(plugins.has('sign-in-to-shop')),
+				// D449: unless the store shows its products, when guests browse and see no prices.
+				signInToShop: flag(plugins.has('sign-in-to-shop') && members.show_products !== true),
+				pricesForMembers: flag(plugins.has('sign-in-to-shop') && members.show_products === true),
+				// D449: no new accounts from the storefront; the store adds its customers.
+				closedSignups: flag(plugins.has('sign-in-to-shop') && members.close_signups === true),
+				// D445: the robot check on the contact, enquiry and dealer forms. The site key is
+				// public; the secret stays in the engine, which checks each form's token.
+				turnstile: {
+					...flag(plugins.has('turnstile') && !!plugins.get('turnstile')?.settings?.site_key),
+					siteKey: String(plugins.get('turnstile')?.settings?.site_key ?? ''),
+				},
 				productEnquiries: flag(
 					plugins.has('contact-form') && String(plugins.get('contact-form')?.settings?.enquiries) !== 'false',
 				),
@@ -293,6 +316,9 @@ export class StoreService extends BaseService {
 				trustBadges: trustBadges(plugins),
 				// BotPenguin's chatbot (GoCommerce D411): the bot's IDs and nothing else.
 				botpenguin: botPenguin(plugins),
+				// Freshchat and JivoChat (GoCommerce D458): the same, their IDs and nothing else.
+				freshchat: freshchat(plugins),
+				jivochat: jivoChat(plugins),
 				// Max, our own chat helper (GoCommerce D419): the store's welcome line and ways to reach it.
 				maxChat: maxChat(plugins),
 				// Order on WhatsApp, part 2 (D271): what checkout itself enforces, so the
@@ -379,6 +405,28 @@ function closedOf(plugins: Map<string, { settings?: Record<string, unknown> }> |
 export function botPenguin(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; botId?: string } {
 	const id = String(plugins.get('botpenguin')?.settings?.bot_id ?? '').replace(/\s+/g, '')
 	return plugins.has('botpenguin') && /^[A-Za-z0-9]{20,32}(,[A-Za-z0-9]{20,32}){0,2}$/.test(id) ? { active: true, botId: id } : { active: false }
+}
+
+/**
+ * Freshchat's web messenger (GoCommerce D458): on with its token, a UUID, and the host its script comes
+ * from, which must be a freshchat.com address. Checked again here, as both go into a page.
+ */
+export function freshchat(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; token?: string; host?: string } {
+	const s = plugins.get('freshchat')?.settings
+	const token = String(s?.token ?? '').replace(/\s+/g, '')
+	const raw = String(s?.host ?? '').replace(/\s+/g, '').replace(/\/$/, '').toLowerCase()
+	const host = raw === '' ? 'https://wchat.freshchat.com' : raw.startsWith('https://') ? raw : 'https://' + raw
+	return plugins.has('freshchat') &&
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token) &&
+		/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.freshchat\.com$/.test(host)
+		? { active: true, token, host }
+		: { active: false }
+}
+
+/** JivoChat (GoCommerce D458): on with its widget ID, letters and numbers only. */
+export function jivoChat(plugins: Map<string, { settings?: Record<string, unknown> }>): { active: boolean; widgetId?: string } {
+	const id = String(plugins.get('jivochat')?.settings?.widget_id ?? '').replace(/\s+/g, '')
+	return plugins.has('jivochat') && /^[A-Za-z0-9]{6,32}$/.test(id) ? { active: true, widgetId: id } : { active: false }
 }
 
 /**
@@ -486,6 +534,12 @@ const AD_TAGS = [
 	['tiktok-pixel', 'pixel_id', 'tiktokPixel'],
 	['pinterest-tag', 'tag_id', 'pinterestTag'],
 	['snapchat-pixel', 'pixel_id', 'snapchatPixel'],
+	// GoCommerce D461: two more tags and three chat widgets, each one ID the storefront checks again.
+	['microsoft-ads', 'tag_id', 'microsoftAds'],
+	['mixpanel', 'project_token', 'mixpanel'],
+	['intercom', 'app_id', 'intercom'],
+	['zoho-salesiq', 'widget_code', 'zohoSalesiq'],
+	['zendesk-chat', 'key', 'zendeskChat'],
 ] as const
 
 /** On with its ID, or off with none, so a storefront has nothing to load by mistake. */

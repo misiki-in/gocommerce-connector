@@ -1,10 +1,11 @@
-import type { AppliedDiscount, Cart, GiftCardBalance, CartLine, CartOffer, FreeShipping, Product } from '../engine'
+import type { AppliedDiscount, Cart, GiftCardBalance, CartLine, CartOffer, FreeShipping, Order, Product } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { emptyCart, toCart, toCartOffer, toFreeShipping, toProduct } from '../map'
+import { emptyCart, pinQuery, toCart, toCartOffer, toFreeShipping, toProduct } from '../map'
 import { remember } from '../cache'
 import {
 	cartExtras,
 	forgetCartExtras,
+	placedOrder,
 	rememberCartId,
 	saveCartExtras,
 	sessionToken,
@@ -68,7 +69,8 @@ export class CartService extends BaseService {
 	 * `qty` is a change, not a total: +1 from a product page, −1 from a card's
 	 * minus button. With no cart yet, one is opened and remembered. A
 	 * `designId` from `customizerService.saveDesign` makes the variant to the
-	 * shopper's design, on a line of its own.
+	 * shopper's design, on a line of its own. A `packId` (D485) buys the
+	 * variant's box or carton, on a line of its own, and `qty` counts packs.
 	 */
 	async addToCart({
 		cartId,
@@ -76,6 +78,7 @@ export class CartService extends BaseService {
 		qty = 1,
 		variantId,
 		designId,
+		packId,
 	}: {
 		cartId?: string | null
 		lineId?: string | null
@@ -83,6 +86,7 @@ export class CartService extends BaseService {
 		productId?: string
 		variantId?: string
 		designId?: string
+		packId?: string | null
 	}) {
 		let id = clean(cartId) ?? storedCartId()
 		if (lineId && id) {
@@ -96,7 +100,12 @@ export class CartService extends BaseService {
 		if (qty === REMOVE || Number(qty) <= 0) return this.getCartByCartId(id)
 		if (!variantId) throw new GoCommerceError('Please choose an option before adding this to your bag.', 400)
 		if (!id) id = await this.open()
-		const body = { variant_id: Number(variantId), quantity: Number(qty), ...(designId ? { design_id: designId } : {}) }
+		const body = {
+			variant_id: Number(variantId),
+			quantity: Number(qty),
+			...(designId ? { design_id: designId } : {}),
+			...(packId ? { pack_id: Number(packId) } : {}),
+		}
 		try {
 			return await this.present(
 				await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}/line-items`, { method: 'POST', body }),
@@ -235,6 +244,32 @@ export class CartService extends BaseService {
 		)
 	}
 
+	/**
+	 * The time slots a bookable product can be booked for (GoCommerce D463):
+	 * `bookable` is false, and the list empty, while the store has Bookings off
+	 * or the product is not booked by time. Each slot is a date, a start on the
+	 * store's clock and the places it has left.
+	 */
+	async bookingSlots(productId: string | number) {
+		return this.data<{ bookable: boolean; minutes: number; slots: { date: string; time: string; left: number }[] }>(
+			`/x/bookings/products/${encodeURIComponent(String(productId))}/slots`,
+		)
+	}
+
+	/**
+	 * Holds a slot for a variant in the bag, after it is added; choosing again
+	 * replaces it. Checkout books it and refuses a slot that filled up meanwhile,
+	 * so nothing about the place is promised here.
+	 */
+	async setLineBooking({ cartId, variantId, date, time }: { cartId?: string | null; variantId: string | number; date: string; time: string }) {
+		const id = clean(cartId) ?? storedCartId()
+		if (!id) throw new GoCommerceError('Add this to your bag before choosing a time.', 400)
+		return this.data<{ variant_id: number; date: string; time: string; minutes: number; when: string }>(
+			`/x/bookings/carts/${encodeURIComponent(id)}/bookings`,
+			{ method: 'PUT', body: { variant_id: Number(variantId), date, time } },
+		)
+	}
+
 	async removeCart({ cartId, lineId }: { cartId?: string; lineId: string }) {
 		const id = clean(cartId) ?? storedCartId()
 		if (!id) return emptyCart(await this.currency())
@@ -261,6 +296,8 @@ export class CartService extends BaseService {
 		pickup?: boolean
 		/** Gift-wrap the order (D429), while the store offers it; the engine prices it. */
 		giftWrap?: boolean
+		/** The delivery day and window chosen from checkout.getDeliverySlots (D435); null clears it. */
+		deliverySlot?: { date: string; window: string } | null
 		/** Answers to the store's checkout questions, by the question's words (D271). */
 		answers?: Record<string, string> | null
 		/**
@@ -286,6 +323,7 @@ export class CartService extends BaseService {
 			}
 		}
 		if (args.giftWrap !== undefined) patch.giftWrap = args.giftWrap || undefined
+		if (args.deliverySlot !== undefined) patch.deliverySlot = args.deliverySlot || undefined
 		if (args.answers !== undefined) patch.answers = args.answers
 		if (args.phone !== undefined) patch.phone = args.phone || undefined
 		if (args.shippingAddress !== undefined) {
@@ -388,7 +426,7 @@ export class CartService extends BaseService {
 	private async rates(id: string): Promise<EngineRate[]> {
 		const ship = cartExtras(id).shippingAddress
 		const quote = await this.data<{ rates: EngineRate[] | null }>('/api/checkout/rates', {
-			query: { cart: id, country: this.addressCountry(id), state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined },
+			query: { cart: id, country: this.addressCountry(id), state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined, ...pinQuery(ship) },
 		})
 		return quote.rates ?? []
 	}
@@ -415,6 +453,30 @@ export class CartService extends BaseService {
 			saveCartExtras(cart.id, { shippingRate: keptRate(now) })
 	}
 
+	/**
+	 * A typed buy-X-get-Y code (engine D466) is priced on the bag's units, so the
+	 * saving kept when it was applied goes stale the moment a quantity moves.
+	 * It is asked again on every read of the bag; a code the bag no longer
+	 * qualifies for comes off, as checkout would refuse it. Other kinds keep
+	 * their kept preview, as before.
+	 */
+	private async repriceBuyXGetY(cart: Cart): Promise<void> {
+		const kept = cartExtras(cart.id).discount
+		if (kept?.kind !== 'buy_x_get_y' || !kept.code || cart.status === 'converted') return
+		try {
+			const now = await this.data<AppliedDiscount>(`/api/carts/${encodeURIComponent(cart.id)}/discount`, {
+				method: 'PUT',
+				body: { code: kept.code, ...(cart.email ? { email: cart.email } : {}) },
+			})
+			saveCartExtras(cart.id, { discount: { ...now, code: now.code || kept.code } })
+		} catch (err) {
+			if (err instanceof GoCommerceError && err.status >= 400 && err.status < 500) {
+				saveCartExtras(cart.id, { discount: null })
+				await this.engine(`/api/carts/${encodeURIComponent(cart.id)}/discount`, { method: 'DELETE' }).catch(() => {})
+			}
+		}
+	}
+
 	/** The payment method is chosen at checkout, by which checkout route is called. */
 	async updateCartPaymentMethod({ cartId }: { cartId?: string; paymentMethod?: string }) {
 		return this.getCartByCartId(clean(cartId) ?? storedCartId())
@@ -424,7 +486,62 @@ export class CartService extends BaseService {
 		throw new NotSupportedError('CartService', 'completeCart', 'an order is placed through checkoutService')
 	}
 
+	// ------------------------------------------------------------ many lines at once (D484)
+
+	/**
+	 * Order again: a past order's lines into the bag, at today's prices and stock. `token` is
+	 * the order's access token; left out, it is the one this browser holds (placed here, or
+	 * opened from its email) or the signed-in account's, as orderService.downloadLink finds it.
+	 * Anything that could not go in comes back in `rejected`; the rest is in the bag. Needs the
+	 * store's "Order again and quick order" plugin (`store.plugins.quickOrder`); off, a 404.
+	 */
+	async reorder({ cartId, orderNumber, token }: { cartId?: string | null; orderNumber: string; token?: string | null }) {
+		const number = String(orderNumber).trim()
+		let key = token?.trim() || placedOrder(number)?.token
+		if (!key && sessionToken()) {
+			key = (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
+		}
+		if (!key) throw new GoCommerceError('Open this order again to order it again.', 404, 'not_found')
+		return this.fill(cartId, 'reorder', { order_number: number, token: key })
+	}
+
+	/**
+	 * Quick order: up to 50 lines by SKU or variant id into the bag, each refused one reported
+	 * in `rejected`. Same plugin as `reorder`.
+	 */
+	async addLines({
+		cartId,
+		lines,
+	}: {
+		cartId?: string | null
+		lines: { sku?: string; variantId?: number | string; quantity: number }[]
+	}) {
+		return this.fill(cartId, 'line-items/bulk', {
+			lines: (lines ?? []).map((l) => ({
+				...(l.variantId ? { variant_id: Number(l.variantId) } : {}),
+				...(l.sku ? { sku: String(l.sku).trim() } : {}),
+				quantity: Number(l.quantity),
+			})),
+		})
+	}
+
 	// ------------------------------------------------------------ internals
+
+	private async fill(cartId: string | null | undefined, route: string, body: unknown) {
+		let id = clean(cartId) ?? storedCartId()
+		if (!id) id = await this.open()
+		const post = (cart: string) =>
+			this.data<EngineCartFill>(`/api/carts/${encodeURIComponent(cart)}/${route}`, { method: 'POST', body })
+		let res: EngineCartFill
+		try {
+			res = await post(id)
+		} catch (err) {
+			// The remembered bag was checked out or expired: start a new one, as addToCart does.
+			if (!cartGone(err)) throw err
+			res = await post(await this.open())
+		}
+		return { cart: await this.present(res.cart), rejected: (res.rejected ?? []).map(toRejectedLine) }
+	}
 
 	private async setQuantity(cartId: string, lineId: string | number, qty: number) {
 		const path = `/api/carts/${encodeURIComponent(cartId)}/line-items/${encodeURIComponent(String(lineId))}`
@@ -458,6 +575,7 @@ export class CartService extends BaseService {
 		const products = new Map<number, Product | null>()
 		await Promise.all([
 			this.repriceRate(cart),
+			this.repriceBuyXGetY(cart),
 			...ids.map(async (pid) => {
 				products.set(pid, await this.productFor(pid))
 			}),
@@ -484,6 +602,31 @@ const keptRate = (r: EngineRate) => ({
 	name: r.name,
 	minor: r.price.amount_minor,
 	currency: r.price.currency,
+})
+
+/**
+ * A line order again or quick order could not put in the bag. `message` is the engine's reason in
+ * words ("only 3 left in stock"); `reason` is for code to branch on.
+ */
+export type LineProblem = {
+	sku: string
+	variantId: string | null
+	quantity: number
+	reason: 'not_found' | 'inactive' | 'insufficient_stock' | 'invalid' | 'gift_card'
+	message: string
+}
+
+type EngineCartFill = {
+	cart: Cart
+	rejected: { sku?: string; variant_id?: number | null; quantity: number; reason: LineProblem['reason']; message: string }[] | null
+}
+
+const toRejectedLine = (r: NonNullable<EngineCartFill['rejected']>[number]): LineProblem => ({
+	sku: r.sku ?? '',
+	variantId: r.variant_id == null ? null : String(r.variant_id),
+	quantity: r.quantity,
+	reason: r.reason,
+	message: r.message,
 })
 
 const clean = (id?: string | null): string | null => (id && id !== 'undefined' && id !== 'null' ? id : null)

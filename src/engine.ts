@@ -60,6 +60,20 @@ export type Variant = {
 	image?: VariantImage
 	position: number
 	metadata?: Record<string, unknown>
+	/** The boxes and cartons the variant is also sold in (D485); absent while the store's Pack sizes switch is off. */
+	packs?: VariantPack[]
+}
+
+/** One pack a variant is sold in (D485). `available` counts whole packs; `price` is its own or units × the unit price. */
+export type VariantPack = {
+	id: number
+	name: string
+	units: number
+	price: Money
+	own_price: boolean
+	sku?: string
+	available: number
+	in_stock: boolean
 }
 
 export type ProductOption = {
@@ -162,6 +176,12 @@ export type CartLine = {
 	ships_from?: string
 	/** How many of the line the shopper asked to be gift-wrapped (D433). */
 	gift_wrap_qty?: number
+	/** The product's minimum order quantity, counted across its variants (D436); absent when it has none. */
+	min_quantity?: number
+	/** The pack the line is bought as (D485); absent for single units. quantity, unit_price and available are then in packs. */
+	pack_id?: number
+	pack_name?: string
+	pack_units?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
@@ -175,6 +195,69 @@ export type DigitalDownload = {
 	download_limit: number | null
 	expires_at: string | null
 	status: 'ready' | 'expired' | 'used_up' | 'revoked'
+}
+
+/** One message on an order's thread (D448). `vendor_id` is null on the store's own thread. */
+export type OrderMessage = {
+	id: number
+	vendor_id: number | null
+	author: 'shopper' | 'store' | 'seller'
+	body: string
+	files: { id: string; filename: string; content_type: string; size_bytes: number }[]
+	created_at: string
+}
+
+/** An order's threads: the store's first, then one per seller with lines on it (D448). */
+export type OrderMessages = {
+	enabled: boolean
+	threads: { vendor_id: number | null; name: string; messages: OrderMessage[] | null }[] | null
+}
+
+/** One seller on an order, as the rating form needs them (ext/reviews, D452). */
+export type OrderSeller = {
+	vendor_id: number
+	slug: string
+	name: string
+	can_rate: boolean
+	rating?: number
+	comment?: string
+}
+
+/** A seller's published ratings, newest first, and their sum (ext/reviews, D452). */
+export type SellerRatingPage = {
+	ratings: { id: number; name: string; rating: number; comment?: string; created_at: string }[] | null
+	summary: { vendor_id: number; count: number; average: number }
+}
+
+/** A file a shopper sent with an order, without its bytes (ext/order-files, D444). */
+export type OrderFileRecord = {
+	id: number
+	line_id?: number
+	order_line_id?: number
+	variant_id?: number
+	label: string
+	filename: string
+	content_type: string
+	size_bytes: number
+	created_at: string
+}
+
+/** What a store asks shoppers to upload (ext/order-files, D444). */
+export type OrderFileAsksResponse = {
+	order: { label: string; required: boolean } | null
+	products: { product_id: number; label: string; required: boolean; accept: 'images_pdf' | 'images' | 'pdf' }[]
+	max_bytes: number
+}
+
+/** One product of a colour group: separate products sold as colours of one design (D473). */
+export type ColourLink = {
+	product_id: number
+	name: string
+	hex: string
+	slug: string
+	title: string
+	status: string
+	image_url?: string
 }
 
 /** A variant offered with a product, optionally at an offer price (D133). */
@@ -211,6 +294,10 @@ export type CartOffer = {
 	free_shipping?: boolean
 	remaining?: Money
 	reason?: string
+	/** Buy X get Y (engine D466): how many to buy and get, and the bag lines it marks when it applies. */
+	buy_quantity?: number
+	get_quantity?: number
+	lines?: DiscountedLine[]
 	/** Checkout applies it by itself when no code is typed (D179); absent on an engine before it. */
 	auto_apply?: boolean
 }
@@ -242,13 +329,22 @@ export type Cart = {
 }
 
 /** What `PUT /api/carts/{token}/discount` answers: a preview, re-decided at checkout. */
+/** The units a buy-X-get-Y offer took off one bag line (engine D466); the amounts add up to the discount. */
+export type DiscountedLine = {
+	line_id: number
+	quantity: number
+	amount_minor: number
+}
+
 export type AppliedDiscount = {
 	discount_id: number
 	code?: string
 	title: string
-	kind: 'percentage' | 'fixed' | 'free_shipping'
+	kind: 'percentage' | 'fixed' | 'free_shipping' | 'buy_x_get_y'
 	amount_minor: number
 	free_shipping?: boolean
+	/** Buy X get Y only: which bag lines its units came off. */
+	lines?: DiscountedLine[]
 }
 
 /** What `PUT /api/carts/{token}/gift-card` answers (D250): enough to show what is left, nothing about whose it is. */
@@ -308,6 +404,9 @@ export type OrderLine = {
 	ships_from?: string
 	/** How many of the line were gift-wrapped and charged for (D433). */
 	gift_wrap_qty?: number
+	/** The pack the line was bought as (D485), copied at checkout; absent for single units. */
+	pack_name?: string
+	pack_units?: number
 	/** `design` is a copy of the design a line was made to (D162), kept whatever later happens to it. */
 	metadata?: { design?: { id: string; preview_url: string } } & Record<string, unknown>
 }
@@ -343,6 +442,8 @@ export type Order = {
 	payment_fee?: Money
 	/** What gift wrapping added (D429). Absent when not asked for; zero when the store wraps free. */
 	gift_wrap?: Money
+	/** The delivery day and window the shopper chose (D435). Absent when none. */
+	delivery_slot?: DeliverySlot
 	tax: Money
 	tax_inclusive: boolean
 	total: Money
@@ -366,6 +467,8 @@ export type Order = {
 	partial_cod?: PartialCOD | null
 	/** On a signed-in shopper's own order in a store that takes replacement requests (D335). */
 	replacement?: ReplacementOffer | null
+	/** The handover (D472): the code to give the rider, while it is on its way in a store that asks for one, and the rider's photo. */
+	delivery_proof?: { otp?: string; photo_url?: string; otp_verified_at?: string } | null
 	access_token?: string
 	created_at: string
 	updated_at: string
@@ -609,6 +712,8 @@ export type Customer = {
 	phone: string
 	created_at: string
 	updated_at: string
+	/** The new account's own sign-up coupon (engine D467), on the sign-up that opened it only. */
+	welcome_code?: string
 }
 
 export type AuthResponse = { token: string; expires_at: string; record: Customer }
@@ -755,3 +860,9 @@ export type DeliveryCheck = {
 	min_days?: number
 	max_days?: number
 }
+
+/** A delivery day and time window (D435): `date` is the store's calendar day, `window` its hours, "09:00-12:00". */
+export type DeliverySlot = { date: string; window: string }
+
+/** GET /api/checkout/delivery-slots (D435). `required` with no slots is every window full or closed. */
+export type DeliverySlotOffer = { required: boolean; slots: DeliverySlot[] }

@@ -72,6 +72,8 @@ test('minor units become the number the storefront renders, per currency', () =>
 	assert.equal(m.toMinor(19.99, 'USD'), 1999, '19.99 * 100 is 1998.999…, and must round, not truncate')
 	assert.equal(m.toMinor(2500, 'JPY'), 2500)
 	assert.equal(m.toMajor(null), 0)
+	// A members-only shop's guest gets no price (D449): it stays unknown, never 0.
+	assert.equal(m.toMajor({ amount_minor: null, currency: 'INR' }), null)
 })
 
 // ---------------------------------------------------------------- products
@@ -185,6 +187,45 @@ test('a cart carries its lines with string ids, selected for checkout', () => {
 	assert.equal(c.lineItems[0].variantId, '11')
 	assert.equal(c.lineItems[0].isSelectedForCheckout, true)
 	assert.equal('message' in c, false, 'the storefront discards a cart that has a message key')
+})
+
+test('a buy-X-get-Y offer and a typed code name the bag lines they mark (engine D466)', () => {
+	const o = m.toCartOffer(
+		{
+			code: 'B2G1',
+			title: 'Buy 2 get 1',
+			kind: 'buy_x_get_y',
+			value_bp: 10000,
+			applies: true,
+			amount: money(2500),
+			auto_apply: true,
+			buy_quantity: 2,
+			get_quantity: 1,
+			lines: [{ line_id: 5, quantity: 1, amount_minor: 2500 }],
+		},
+		'INR',
+	)
+	assert.equal(o.buyQty, 2)
+	assert.equal(o.getQty, 1)
+	assert.equal(o.value, 100)
+	assert.deepEqual(o.lines, [{ lineId: '5', qty: 1, amount: 25 }])
+	const plain = m.toCartOffer({ code: 'TEN', title: 'Ten', kind: 'percentage', value_bp: 1000, applies: true }, 'INR')
+	assert.deepEqual(plain.lines, [])
+	assert.equal(plain.buyQty, 0)
+
+	const c = m.toCart(cart(), {
+		discount: {
+			discount_id: 1,
+			code: 'B2G1',
+			title: 'Buy 2 get 1',
+			kind: 'buy_x_get_y',
+			amount_minor: 2500,
+			lines: [{ line_id: 5, quantity: 1, amount_minor: 2500 }],
+		},
+	})
+	assert.deepEqual(c.discountLines, [{ lineId: '5', qty: 1, amount: 25 }])
+	assert.equal(c.total, 25)
+	assert.deepEqual(m.toCart(cart()).discountLines, [])
 })
 
 test('a basket of downloads needs no delivery address; one parcel in it does (D254)', () => {
@@ -380,6 +421,43 @@ function googleEngine(plugins, answers, seen) {
 	}
 }
 
+test('a file asked for with the order: nothing while off, the asks and the upload while on (D444)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const asks = {
+		order: { label: 'Upload your ID', required: false },
+		products: [{ product_id: 7, label: 'Upload prescription', required: true, accept: 'pdf' }],
+		max_bytes: 10485760,
+	}
+	const asked = []
+	const off = new m.OrderFileService(googleEngine([], { '/x/order-files/asks': asks }, asked))
+	assert.deepEqual(await off.asks([7]), { order: null, products: [], maxBytes: 10485760 })
+	assert.ok(!asked.some((p) => p.startsWith('/x/order-files')), 'nothing is asked of a store with it off')
+
+	m.clearStoreCache()
+	const on = [{ key: 'order-files', title: 'Files with orders', settings: {} }]
+	const svc = new m.OrderFileService(googleEngine(on, { '/x/order-files/asks': asks }))
+	const got = await svc.asks([7, '8'])
+	assert.deepEqual(got.products, [{ productId: '7', label: 'Upload prescription', required: true, accept: 'pdf' }])
+	assert.equal(got.order.label, 'Upload your ID')
+	assert.equal(m.orderFileInputAccept('pdf'), 'application/pdf,.pdf')
+	assert.equal(m.orderFileInputAccept(), 'image/*,application/pdf,.pdf')
+
+	let sent
+	const up = new m.OrderFileService(async (url, init) => {
+		sent = { url: String(url), body: init.body }
+		return Response.json(
+			{ data: { id: 3, line_id: 11, label: 'Upload prescription', filename: 'rx.pdf', content_type: 'application/pdf', size_bytes: 9, created_at: '2026-12-07T10:00:00Z' } },
+			{ status: 201 },
+		)
+	})
+	const f = await up.upload({ cartId: 'tok', lineId: '11', file: new Blob(['%PDF-1.4'], { type: 'application/pdf' }), filename: 'rx.pdf' })
+	assert.equal(sent.url, 'http://engine.test/x/order-files/carts/tok/files')
+	assert.ok(sent.body instanceof FormData)
+	assert.equal(sent.body.get('line_id'), '11')
+	assert.deepEqual(f, { id: '3', lineId: '11', orderLineId: null, label: 'Upload prescription', filename: 'rx.pdf', contentType: 'application/pdf', size: 9, createdAt: '2026-12-07T10:00:00Z' })
+})
+
 test("Google's rating and reviews are Google's answer, asked for every time, and nothing while off", async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
@@ -535,6 +613,9 @@ test('every service the storefront imports by name is exported', () => {
 		'GoogleReviewService',
 		'customizerService',
 		'CustomizerService',
+		'orderFileService',
+		'OrderFileService',
+		'orderFileInputAccept',
 		'storeService',
 		'menuService',
 		'pageService',
@@ -825,20 +906,22 @@ test('reading an order on a gateway with a check asks it while the order is unpa
 		return { seen, read: await svc.getOrder('GC-1') }
 	}
 	const GET = 'GET /api/orders/GC-1'
+	// The files sent with the order (D444), read whether it is paid or not.
+	const FILES = 'GET /x/order-files/orders/GC-1'
 	try {
 		let r = await run('paystack', 'pending', 'paid')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paystack/transactions/ref%2F1/verify', GET, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paystack/transactions/ref%2F1/verify', GET, FILES, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
 		assert.equal(r.read.paymentStatus, (await run('cod', 'paid')).read.paymentStatus, 'the paid order is what comes back')
 		r = await run('flutterwave', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-flutterwave/transactions/ref%2F1/verify'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-flutterwave/transactions/ref%2F1/verify', FILES])
 		r = await run('cashfree', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-cashfree/orders/ref%2F1/verify'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-cashfree/orders/ref%2F1/verify', FILES])
 		r = await run('paypal', 'pending', 'pending')
-		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paypal/orders/ref%2F1/capture'])
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paypal/orders/ref%2F1/capture', FILES])
 		r = await run('paystack', 'pending', 500)
-		assert.equal(r.seen.length, 2, 'a failed check still answers with the order')
-		assert.deepEqual((await run('paystack', 'paid')).seen, [GET, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
-		assert.deepEqual((await run('adyen', 'pending')).seen, [GET])
+		assert.equal(r.seen.length, 3, 'a failed check still answers with the order')
+		assert.deepEqual((await run('paystack', 'paid')).seen, [GET, FILES, 'GET /x/invoices/GC-1', 'GET /x/digital/orders/GC-1'])
+		assert.deepEqual((await run('adyen', 'pending')).seen, [GET, FILES])
 	} finally {
 		delete globalThis.window
 		delete globalThis.document
@@ -996,6 +1079,20 @@ test('a configured language is asked for on reads, never on writes', async () =>
 		'GET http://engine.test/x/cms/pages/a?lang=fr',
 		'POST http://engine.test/x/newsletter/subscribe',
 	])
+})
+
+test('the signup popup sends only what it asks, with the tick, and the welcome code comes back (D467)', async () => {
+	let sent
+	const news = new m.NewsletterService(async (url, init) => {
+		sent = { url, body: JSON.parse(init.body) }
+		return Response.json({ data: { subscribed: false, code: 'HELLO10' } })
+	})
+	const res = await news.popup({ phone: ' +919876543210 ' })
+	assert.equal(res.code, 'HELLO10')
+	assert.match(sent.url, /\/x\/newsletter\/popup$/)
+	assert.deepEqual(sent.body, { phone: '+919876543210', consent: false })
+	await news.popup({ email: 'a@example.com', consent: true })
+	assert.deepEqual(sent.body, { email: 'a@example.com', consent: true })
 })
 
 test('a shopper reads their referral code, invites and rewards, and a build without the module reads off (D468)', async () => {
@@ -1255,7 +1352,9 @@ test('a guest opens an order with a code, and the browser keeps it', async () =>
 		assert.deepEqual(seen, [
 			'POST http://engine.test/api/orders/GC-000049/code {"contact":"a@example.com"}',
 			'POST http://engine.test/api/orders/GC-000049/code/verify {"code":"0420"}',
+			'GET http://engine.test/x/order-files/orders/GC-000049?token=tok_49 ',
 			'GET http://engine.test/api/orders/GC-000049?token=tok_49 ',
+			'GET http://engine.test/x/order-files/orders/GC-000049?token=tok_49 ',
 		])
 	} finally {
 		delete globalThis.window
@@ -1301,9 +1400,13 @@ test('a guest opens an order with its number and email, or the key in their emai
 		await svc.getOrder('GC-000004')
 		assert.deepEqual(seen, [
 			'POST http://engine.test/api/orders/GC-000050/open {"contact":"a@example.com"}',
+			'GET http://engine.test/x/order-files/orders/GC-000050?token=tok_50 ',
 			'GET http://engine.test/api/orders/GC-000050?token=tok_50 ',
+			'GET http://engine.test/x/order-files/orders/GC-000050?token=tok_50 ',
 			'GET http://engine.test/api/orders/GC-000004?token=key_4 ',
+			'GET http://engine.test/x/order-files/orders/GC-000004?token=key_4 ',
 			'GET http://engine.test/api/orders/GC-000004?token=key_4 ',
+			'GET http://engine.test/x/order-files/orders/GC-000004?token=key_4 ',
 		])
 	} finally {
 		delete globalThis.window
@@ -2406,6 +2509,30 @@ test('a product’s add-ons arrive priced, the own price struck and the offer ad
 	assert.equal(addOns[1].inStock, false)
 })
 
+test('a product’s other colours arrive as swatches, each with its link and picture', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const seen = []
+	const svc = new m.ProductService(async (url) => {
+		const u = new URL(String(url))
+		seen.push(u.pathname + u.search)
+		if (u.pathname === '/api/products/slug/kurta-red') return Response.json({ data: product({ id: 9, slug: 'kurta-red' }) })
+		return Response.json({
+			data: [
+				{ product_id: 9, name: 'Red', hex: '#b22222', slug: 'kurta-red', title: 'Kurta, red', status: 'active' },
+				{ product_id: 10, name: '', hex: '', slug: 'kurta-blue', title: 'Kurta, blue', status: 'active', image_url: '/m/b.jpg' },
+			],
+		})
+	})
+	const colours = await svc.listColourLinks({ product: 'kurta-red' })
+	assert.ok(seen.includes('/api/colour-links?product_id=9'))
+	assert.deepEqual(
+		colours.map((c) => [c.productId, c.slug, c.name, c.hex]),
+		[['9', 'kurta-red', 'Red', '#b22222'], ['10', 'kurta-blue', '', '']],
+	)
+	assert.ok(colours[1].thumbnail.endsWith('/m/b.jpg'))
+})
+
 test('an add-on goes into the stored cart by its id', async () => {
 	await withCart(async () => {
 		const bodies = []
@@ -2762,6 +2889,36 @@ test('the delivery location bar is on only when the store switched it on (D413)'
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.locationBar, { active: false })
 })
 
+test('the seller pages open only when the store has a seller, and never as isMultiVendor', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let vendors = () => Response.json({ data: [{ id: 1, slug: 'asha', name: 'Asha' }], meta: { total: 3 } })
+	const asked = []
+	const svc = new m.StoreService(async (url) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (u.pathname === '/api/vendors') {
+			asked.push(u.searchParams.get('limit'))
+			return vendors()
+		}
+		return Response.json({ data: [] })
+	})
+	const on = await svc.getStoreByIdOrDomain()
+	assert.deepEqual(on.plugins.marketplace, { active: true })
+	assert.equal(on.plugins.isMultiVendor, undefined, 'no "Join as a vendor" links')
+	await svc.getStoreByIdOrDomain()
+	assert.deepEqual(asked, ['1'], 'one small request, remembered across reads')
+
+	m.clearStoreCache()
+	vendors = () => Response.json({ data: [], meta: { total: 0 } })
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.marketplace, { active: false })
+
+	m.clearStoreCache()
+	vendors = () => Response.json({ error: { message: 'boom' } }, { status: 500 })
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.marketplace, { active: false })
+})
+
 test('the category row is on only when the store switched it on (D414)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
@@ -2821,6 +2978,28 @@ test('guest checkout reads the store’s own switch, and stays on when the engin
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.signInToShop, { active: false })
 })
 
+test('a members-only store that shows its products lets guests browse without prices (D449)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let settings = { show_products: true, close_signups: true }
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: [{ key: 'sign-in-to-shop', title: 'Members', settings }] })
+		return Response.json({ data: [] })
+	})
+	let p = (await svc.getStoreByIdOrDomain()).plugins
+	assert.deepEqual([p.signInToShop, p.pricesForMembers, p.closedSignups, p.isGuestCheckout], [{ active: false }, { active: true }, { active: true }, { active: false }])
+	m.clearStoreCache()
+	settings = {}
+	p = (await svc.getStoreByIdOrDomain()).plugins
+	assert.deepEqual([p.signInToShop, p.pricesForMembers, p.closedSignups], [{ active: true }, { active: false }, { active: false }], 'both settings are off until set')
+
+	const hidden = m.toProduct(product({ variants: [{ ...product().variants[0], price: { amount_minor: null, currency: 'INR' }, compare_at_price: null }] }))
+	assert.deepEqual([hidden.price, hidden.minPrice, hidden.maxPrice], [null, null, null])
+})
+
 test('a store whose customers must sign in to shop says so, and takes no guest checkout (D341)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
@@ -2841,6 +3020,23 @@ test('a store whose customers must sign in to shop says so, and takes no guest c
 	assert.deepEqual([off.signInToShop, off.isGuestCheckout], [{ active: false }, { active: true }], 'the static record cannot switch it on')
 })
 
+test('the robot check reaches the storefront with its site key only while it is on (D445)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'turnstile', title: 'Robot check on forms', settings: { site_key: '1x00000000000000000000AA' } }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.turnstile, { active: true, siteKey: '1x00000000000000000000AA' })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.turnstile, { active: false, siteKey: '' })
+})
+
 test('the contact form sends the honeypot, so the engine is the one that drops a bot', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	const sent = []
@@ -2850,9 +3046,11 @@ test('the contact form sends the honeypot, so the engine is the one that drops a
 	})
 	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello', subject: 'An order', website: 'http://spam.example' })
 	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello' })
+	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello', turnstileToken: 'tok' })
 	assert.deepEqual(sent, [
 		'/x/contact/messages {"name":"Asha","email":"asha@example.com","subject":"An order","body":"Hello","website":"http://spam.example"}',
 		'/x/contact/messages {"name":"Asha","email":"asha@example.com","body":"Hello"}',
+		'/x/contact/messages {"name":"Asha","email":"asha@example.com","body":"Hello","turnstile_token":"tok"}',
 	])
 })
 
@@ -2867,6 +3065,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		{ key: 'tiktok-pixel', title: 'TikTok pixel', settings: { pixel_id: 'C4ABCDEF' } },
 		{ key: 'pinterest-tag', title: 'Pinterest tag', settings: { tag_id: '2612345678901' } },
 		{ key: 'snapchat-pixel', title: 'Snap pixel', settings: { pixel_id: '6abc82ca-4a3a-4391-98ba-0317a8471234' } },
+		{ key: 'microsoft-ads', title: 'Microsoft Advertising (UET)', settings: { tag_id: '187654321' } },
+		{ key: 'mixpanel', title: 'Mixpanel', settings: { project_token: '0123456789abcdef0123456789abcdef' } },
+		{ key: 'intercom', title: 'Intercom', settings: { app_id: 'abc12def' } },
+		{ key: 'zoho-salesiq', title: 'Zoho SalesIQ', settings: { widget_code: 'siq0123456789abcdef0123456789abcdef' } },
+		{ key: 'zendesk-chat', title: 'Zendesk Chat', settings: { key: '1a2b3c4d-0000-4111-8222-123456789abc' } },
 	]
 	const svc = new m.StoreService(async (url) => {
 		const path = new URL(String(url)).pathname
@@ -2881,6 +3084,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		tiktokPixel: store.plugins.tiktokPixel,
 		pinterestTag: store.plugins.pinterestTag,
 		snapchatPixel: store.plugins.snapchatPixel,
+		microsoftAds: store.plugins.microsoftAds,
+		mixpanel: store.plugins.mixpanel,
+		intercom: store.plugins.intercom,
+		zohoSalesiq: store.plugins.zohoSalesiq,
+		zendeskChat: store.plugins.zendeskChat,
 	})
 	assert.deepEqual(tags(await svc.getStoreByIdOrDomain()), {
 		facebookPixel: { active: true, id: '1234567890' },
@@ -2889,6 +3097,11 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 		tiktokPixel: { active: true, id: 'C4ABCDEF' },
 		pinterestTag: { active: true, id: '2612345678901' },
 		snapchatPixel: { active: true, id: '6abc82ca-4a3a-4391-98ba-0317a8471234' },
+		microsoftAds: { active: true, id: '187654321' },
+		mixpanel: { active: true, id: '0123456789abcdef0123456789abcdef' },
+		intercom: { active: true, id: 'abc12def' },
+		zohoSalesiq: { active: true, id: 'siq0123456789abcdef0123456789abcdef' },
+		zendeskChat: { active: true, id: '1a2b3c4d-0000-4111-8222-123456789abc' },
 	})
 
 	// Off on the engine, each is off here, whatever the static record says,
@@ -3858,6 +4071,71 @@ test('gift wrapping is asked for on the quote and the order, and its charge come
 	assert.equal(m.toCart(cart, {}).giftWrap, false)
 })
 
+test('delivery slots are offered for the PIN code on the cart, and the one chosen goes with checkout (D435)', async () => {
+	const slot = { date: '2026-12-08', window: '09:00-12:00' }
+	quoteBrowser({
+		deliverySlot: slot,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'MH', zip: '411001', address1: '1 MG Road', city: 'Pune' },
+	})
+	const asked = []
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/checkout/delivery-slots') {
+			asked.push(u.searchParams.get('postcode'))
+			return Response.json({ data: { required: true, slots: [slot] } })
+		}
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/cod') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', total: inr(25000), delivery_slot: slot, address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const offer = await svc.getDeliverySlots()
+		assert.deepEqual(asked, ['411001'])
+		assert.deepEqual(offer, { required: true, slots: [{ ...slot, label: 'Tue 8 Dec, 09:00–12:00' }] })
+		await svc.checkoutCOD({ cartId: 'cart_q' })
+		assert.deepEqual(placed[0].delivery_slot, slot)
+	} finally {
+		leaveBrowser()
+	}
+	const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: inr(25000), shipping: inr(0), discount: inr(0), tax: inr(0), tax_inclusive: true, total: inr(25000), refunded: inr(0), address: {}, lines: [], created_at: '', updated_at: '' }
+	assert.equal(m.toOrder(order).deliverySlot, null)
+	assert.equal(m.toOrder({ ...order, delivery_slot: slot }).deliverySlot.label, 'Tue 8 Dec, 09:00–12:00')
+	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
+	assert.equal(m.toCart(cart, {}).deliverySlot, null)
+	assert.equal(m.toCart(cart, { deliverySlot: slot }).deliverySlot.window, '09:00-12:00')
+})
+
+test('an Order on WhatsApp order, as the /order page places it, carries the delivery slot too (D435)', async () => {
+	const slot = { date: '2026-12-08', window: '09:00-12:00' }
+	quoteBrowser({
+		deliverySlot: slot,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'KA', zip: '560001', address1: '1 MG Road', city: 'Bengaluru' },
+	})
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/whatsapp') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 2, number: 'GC-6', status: 'confirmed', payment_status: 'pending', payment_provider: 'whatsapp', currency: 'INR', total: inr(25000), delivery_slot: slot, address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'whatsapp', client_data: { whatsapp_url: 'https://wa.me/1' } } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const res = await svc.checkout('whatsapp', { cartId: 'cart_q' })
+		assert.deepEqual(placed[0].delivery_slot, slot)
+		assert.equal(res.order.deliverySlot.label, 'Tue 8 Dec, 09:00–12:00')
+	} finally {
+		leaveBrowser()
+	}
+})
+
 test('gift wrapping by item: a line keeps how many to wrap, the order line says how many were, and the store says which way it wraps (D433)', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	const sent = []
@@ -4669,7 +4947,7 @@ test('a paid order lists its downloads, and a link is minted with the key this b
 			return Response.json({ data: order })
 		})
 		const read = await svc.getOrder('GC-2')
-		assert.deepEqual(read.downloads, [{ id: '9', title: 'Guide', filename: 'guide.pdf', size: 300000, downloads: 0, limit: 3, expiresAt: null, status: 'ready' }])
+		assert.deepEqual(read.downloads, [{ id: '9', title: 'Guide', filename: 'guide.pdf', size: 300000, lineId: '1', downloads: 0, used: 0, limit: 3, expiresAt: null, status: 'ready' }])
 		const link = await svc.downloadLink({ orderNo: 'GC-2', id: '9' })
 		assert.equal(new URL(link.url).origin + new URL(link.url).pathname, 'http://engine.test/x/digital/download/abc')
 		assert.ok(asked.includes('POST /x/digital/orders/GC-2/downloads/9 token=key-2'), asked.join('\n'))
@@ -4762,6 +5040,12 @@ test('a kept delivery choice is priced again from the engine each time the bag i
 		delete globalThis.window
 		delete globalThis.document
 	}
+})
+
+test('delivery options carry the shared pin, so local delivery priced by distance can be offered', () => {
+	assert.deepEqual(m.pinQuery({ lat: 20.2961, lng: 85.8245 }), { lat: 20.2961, lng: 85.8245 })
+	assert.deepEqual(m.pinQuery({ lat: 20.2961 }), {})
+	assert.deepEqual(m.pinQuery(null), {})
 })
 
 test('delivery options are asked for with the address PIN code, so a zone limited to PIN codes matches', async () => {
@@ -5006,7 +5290,7 @@ test('signing up asks the engine to send the confirmation email, and a refusal n
 			const path = new URL(String(url)).pathname
 			calls.push({ path, auth: new Headers(init.headers).get('authorization') })
 			if (path === '/x/identity/register') {
-				const record = { id: 9, email: 'ada@example.com', name: 'Ada' }
+				const record = { id: 9, email: 'ada@example.com', name: 'Ada', welcome_code: 'WELCOME10K7Q2MX' }
 				return Response.json({ data: { token: 'sess_1', expires_at: '2099-01-01T00:00:00Z', record } }, { status: 201 })
 			}
 			if (path === '/x/identity/me/email-verification') {
@@ -5018,6 +5302,8 @@ test('signing up asks the engine to send the confirmation email, and a refusal n
 		}
 		const me = await new m.UserService(fetch).signup({ email: 'ada@example.com', password: 'pw-long-enough' })
 		assert.equal(me?.email, 'ada@example.com', `signed up (verification answered ${verifyStatus})`)
+		assert.equal(me?.welcomeCode, 'WELCOME10K7Q2MX', 'the new account’s sign-up coupon (D467) reaches the page that signed up')
+		assert.ok(!decodeURIComponent(document.cookie).includes('WELCOME10K7Q2MX'), 'and stays out of the me cookie')
 		const ask = calls.find((c) => c.path === '/x/identity/me/email-verification')
 		assert.ok(ask, 'the confirmation email was asked for')
 		assert.equal(ask.auth, 'Bearer sess_1', 'as the new account')
@@ -5371,6 +5657,28 @@ test('BotPenguin is on only with the bot’s IDs, and nothing else ever reaches 
 	assert.deepEqual(of({ bot_id: '<script>' }), { active: false })
 })
 
+test('Freshchat is on only with its token and a freshchat.com host (D458)', () => {
+	const of = (settings) => m.freshchat(new Map(settings === undefined ? [] : [['freshchat', { settings }]]))
+	const token = '99198db8-ea46-4f69-a106-4fd0076835b4'
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ token: '' }), { active: false })
+	assert.deepEqual(of({ token: ` ${token} ` }), { active: true, token, host: 'https://wchat.freshchat.com' })
+	assert.deepEqual(of({ token, host: 'Acme-123.in.freshchat.com/' }), { active: true, token, host: 'https://acme-123.in.freshchat.com' })
+	assert.deepEqual(of({ token: `${token}";alert(1)//` }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'https://wchat.freshchat.com.evil.example' }), { active: false })
+	assert.deepEqual(of({ token, host: 'http://wchat.freshchat.com' }), { active: false })
+})
+
+test('JivoChat is on only with its widget ID (D458)', () => {
+	const of = (settings) => m.jivoChat(new Map(settings === undefined ? [] : [['jivochat', { settings }]]))
+	assert.deepEqual(of(undefined), { active: false })
+	assert.deepEqual(of({ widget_id: '' }), { active: false })
+	assert.deepEqual(of({ widget_id: ' aBcD3fGh1J ' }), { active: true, widgetId: 'aBcD3fGh1J' })
+	assert.deepEqual(of({ widget_id: 'aBcD3fGh1J/../x' }), { active: false })
+	assert.deepEqual(of({ widget_id: '<script>' }), { active: false })
+})
+
 test('Max chat is on with what the store set, and only plain text and real contacts reach the page (D419)', () => {
 	const of = (settings) => m.maxChat(new Map(settings === undefined ? [] : [['max-chat', { settings }]]))
 	assert.deepEqual(of(undefined), { active: false })
@@ -5417,4 +5725,317 @@ test('the shop’s "What’s New" asks the engine for the newest by name; its ow
 	const usual = asked.find((u) => u.pathname === '/api/products')
 	assert.ok(usual, 'the listing was asked')
 	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
+})
+
+// ---------------------------------------------------------------- order messages, seller ratings, download counts (D448, D452, D453)
+
+function keptOrder(number, token) {
+	const kept = { gocommerce_orders: JSON.stringify([{ number, token, cartId: '' }]) }
+	globalThis.window = {
+		location: { origin: 'http://storefront.test', hostname: 'storefront.test' },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+}
+function forget() {
+	delete globalThis.window
+	delete globalThis.document
+}
+
+test("an order's messages are read with its key, files open through it, and nothing while off", async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const threads = {
+		enabled: true,
+		threads: [
+			{ vendor_id: null, name: 'Shop', messages: [{ id: 1, vendor_id: null, author: 'shopper', body: 'Where is it?', created_at: '2026-12-01T10:00:00Z',
+				files: [{ id: 'k1', filename: 'box.jpg', content_type: 'image/jpeg', size_bytes: 1200 }] }] },
+			{ vendor_id: 4, name: 'Seller A', messages: null },
+		],
+	}
+	const answer = (plugins) => async (url) => {
+		const u = new URL(url)
+		if (u.pathname === '/api/plugins') return Response.json({ data: plugins })
+		if (u.pathname === '/api/orders/GC-7/messages' && u.searchParams.get('token') === 'key-7') return Response.json({ data: threads })
+		return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+	}
+	try {
+		m.clearStoreCache()
+		const got = await new m.OrderService(answer([{ key: 'order-messages' }])).listMessages({ orderNo: 'GC-7' })
+		assert.equal(got.length, 2)
+		assert.deepEqual(got[1], { sellerId: '4', name: 'Seller A', messages: [] })
+		const [msg] = got[0].messages
+		assert.equal(got[0].sellerId, null)
+		assert.deepEqual({ ...msg, files: undefined }, { id: '1', sellerId: null, author: 'shopper', body: 'Where is it?', files: undefined, createdAt: '2026-12-01T10:00:00Z' })
+		assert.equal(msg.files[0].url, 'http://engine.test/api/orders/GC-7/messages/files/k1?token=key-7')
+		assert.equal(msg.files[0].contentType, 'image/jpeg')
+
+		m.clearStoreCache()
+		assert.equal(await new m.OrderService(answer([])).listMessages({ orderNo: 'GC-7' }), null, 'plugin off: no section')
+		m.clearStoreCache()
+		const on = new m.OrderService(answer([{ key: 'order-messages' }]))
+		assert.equal(await on.listMessages({ orderNo: 'GC-8' }), null, 'no key for this order in this browser')
+	} finally {
+		forget()
+	}
+})
+
+test('a message goes as a multipart form with the key, the seller and its files; a refusal keeps its status', async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	let sent
+	try {
+		const svc = new m.OrderService(async (url, init) => {
+			sent = { path: new URL(url).pathname, method: init.method, form: init.body }
+			if (init.body.get('body') === 'big') return Response.json({ error: { code: 'file_too_large', message: 'send at most 3 files of 5 MB' } }, { status: 413 })
+			return Response.json({ data: { id: 5, vendor_id: 4, author: 'shopper', body: init.body.get('body'), created_at: '2026-12-02T00:00:00Z',
+				files: [{ id: 'k9', filename: 'a.pdf', content_type: 'application/pdf', size_bytes: 10 }] } }, { status: 201 })
+		})
+		const file = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })
+		const msg = await svc.postMessage({ orderNo: 'GC-7', body: '  Hello  ', sellerId: '4', files: [file] })
+		assert.equal(sent.path, '/api/orders/GC-7/messages')
+		assert.equal(sent.method, 'POST')
+		assert.equal(sent.form.get('token'), 'key-7')
+		assert.equal(sent.form.get('body'), 'Hello')
+		assert.equal(sent.form.get('vendor_id'), '4')
+		assert.equal(sent.form.getAll('files')[0].name, 'a.pdf')
+		assert.equal(msg.sellerId, '4')
+		assert.equal(msg.files[0].url, 'http://engine.test/api/orders/GC-7/messages/files/k9?token=key-7')
+
+		await svc.postMessage({ orderNo: 'GC-7', body: 'to the store' })
+		assert.equal(sent.form.get('vendor_id'), null, "the store's own thread names no seller")
+
+		await assert.rejects(svc.postMessage({ orderNo: 'GC-7', body: 'big', files: [file] }), (e) => e.status === 413)
+		await assert.rejects(svc.postMessage({ orderNo: 'GC-9', body: 'x' }), /Open this order again/)
+	} finally {
+		forget()
+	}
+})
+
+test("a seller's ratings are read by slug, and a store with them off answers null", async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const seen = []
+	const on = new m.ReviewService(async (url) => {
+		seen.push(url.replace('http://engine.test', ''))
+		return Response.json({ data: { summary: { vendor_id: 4, count: 3, average: 4.3 }, meta: { total: 3 },
+			ratings: [{ id: 2, name: 'Asha', rating: 5, comment: 'Packed with care', created_at: '2026-12-01T00:00:00Z' }, { id: 1, name: 'Ravi', rating: 4, created_at: '2026-11-30T00:00:00Z' }] } })
+	})
+	const got = await on.sellerRatings('seller-a')
+	assert.deepEqual(seen, ['/x/reviews/sellers?vendor=seller-a&limit=5'])
+	assert.equal(got.average, 4.3)
+	assert.equal(got.count, 3)
+	assert.deepEqual(got.ratings[1], { id: '1', name: 'Ravi', rating: 4, comment: '', createdAt: '2026-11-30T00:00:00Z' })
+
+	const off = new m.ReviewService(async () => Response.json({ error: { code: 'not_found', message: 'seller ratings are not open on this store' } }, { status: 404 }))
+	assert.equal(await off.sellerRatings('seller-a'), null)
+	const down = new m.ReviewService(async () => Response.json({ error: { code: 'internal', message: 'boom' } }, { status: 500 }))
+	await assert.rejects(down.sellerRatings('seller-a'))
+})
+
+test("an order's sellers come with whether each can be rated, and a rating is sent once with the order's key", async () => {
+	keptOrder('GC-7', 'key-7')
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const asked = []
+	try {
+		const svc = new m.ReviewService(async (url, init) => {
+			const u = new URL(url)
+			asked.push({ method: init.method, path: u.pathname, token: u.searchParams.get('token'), body: init.body && JSON.parse(init.body) })
+			if (init.method === 'POST') {
+				if (JSON.parse(init.body).vendor === 'rated') return Response.json({ error: { code: 'conflict', message: 'this order has already rated Rated' } }, { status: 409 })
+				return Response.json({ data: { status: 'published' } }, { status: 201 })
+			}
+			return Response.json({ data: { delivered: true, sellers: [
+				{ vendor_id: 4, slug: 'seller-a', name: 'Seller A', can_rate: true },
+				{ vendor_id: 5, slug: 'rated', name: 'Rated', can_rate: false, rating: 5, comment: 'Lovely' },
+			] } })
+		})
+		const got = await svc.orderSellers('GC-7')
+		assert.equal(asked[0].path, '/x/reviews/sellers/orders/GC-7')
+		assert.equal(asked[0].token, 'key-7')
+		assert.deepEqual(got, { delivered: true, sellers: [
+			{ id: '4', slug: 'seller-a', name: 'Seller A', canRate: true, rating: null, comment: '' },
+			{ id: '5', slug: 'rated', name: 'Rated', canRate: false, rating: 5, comment: 'Lovely' },
+		] })
+		assert.equal(await svc.orderSellers('GC-9'), null, 'no key: nothing asked')
+
+		assert.deepEqual(await svc.rateSeller({ orderNo: 'GC-7', vendor: 'seller-a', rating: 4, comment: ' Quick ' }), { status: 'published' })
+		assert.deepEqual(asked.at(-1).body, { number: 'GC-7', token: 'key-7', vendor: 'seller-a', rating: 4, comment: 'Quick' })
+		await assert.rejects(svc.rateSeller({ orderNo: 'GC-7', vendor: 'rated', rating: 5 }), (e) => e.status === 409)
+
+		const off = new m.ReviewService(async () => Response.json({ error: { code: 'not_found', message: 'off' } }, { status: 404 }))
+		assert.equal(await off.orderSellers('GC-7'), null)
+	} finally {
+		forget()
+	}
+})
+
+test('a minimum order quantity crosses on the product and the basket line, 1 when there is none (D436)', () => {
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 5 } })).minQuantity, 5)
+	assert.equal(m.toProduct(product()).minQuantity, 1)
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 'ten' } })).minQuantity, 1)
+	const line = { id: 9, variant_id: 3, product_id: 2, sku: 'RAGI', title: 'Ragi', quantity: 5, unit_price: inr(100), total: inr(500), current_price: inr(100), in_stock: true, price_changed: false }
+	const cart = (l) => m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [l], created_at: '', updated_at: '' }, {})
+	assert.equal(cart({ ...line, min_quantity: 5 }).lineItems[0].minQuantity, 5)
+	assert.equal(cart(line).lineItems[0].minQuantity, 1)
+})
+
+test('order again and quick order post to the bag and map what would not go in (D484)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const posts = []
+		let gone = false
+		const svc = new m.CartService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (init?.method === 'POST') posts.push([path, init.body && JSON.parse(init.body)])
+			if (path === '/api/carts') return Response.json({ data: { id: 'cart2', status: 'open', currency: 'INR', line_items: [] } })
+			if (gone && path.startsWith('/api/carts/cart1/'))
+				return Response.json({ error: { code: 'cart_checked_out', message: 'this cart has already been checked out' } }, { status: 409 })
+			if (path.endsWith('/reorder') || path.endsWith('/line-items/bulk')) {
+				const id = path.split('/')[3]
+				return Response.json({ data: {
+					cart: { id, status: 'open', currency: 'INR', item_count: 2, subtotal: money(9800, 'INR'), line_items: [cartLine({ quantity: 2 })] },
+					rejected: [
+						{ sku: 'MUG', variant_id: 3, quantity: 4, reason: 'insufficient_stock', message: 'only 1 left in stock' },
+						{ sku: 'NOPE', variant_id: null, quantity: 1, reason: 'not_found', message: 'no variant has SKU NOPE' },
+					],
+				} })
+			}
+			return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+		})
+
+		const again = await svc.reorder({ orderNumber: ' 1042 ', token: 'tok_1' })
+		assert.deepEqual(posts, [['/api/carts/cart1/reorder', { order_number: '1042', token: 'tok_1' }]])
+		assert.equal(again.cart.lineItems[0].qty, 2)
+		assert.deepEqual(again.rejected, [
+			{ sku: 'MUG', variantId: '3', quantity: 4, reason: 'insufficient_stock', message: 'only 1 left in stock' },
+			{ sku: 'NOPE', variantId: null, quantity: 1, reason: 'not_found', message: 'no variant has SKU NOPE' },
+		])
+
+		posts.length = 0
+		await svc.addLines({ lines: [{ sku: ' MUG ', quantity: '4' }, { variantId: '11', quantity: 2 }] })
+		assert.deepEqual(posts, [['/api/carts/cart1/line-items/bulk', { lines: [{ sku: 'MUG', quantity: 4 }, { variant_id: 11, quantity: 2 }] }]])
+
+		// A checked-out bag: a new one is opened and the lines go there.
+		posts.length = 0
+		gone = true
+		const fresh = await svc.addLines({ lines: [{ sku: 'MUG', quantity: 1 }] })
+		assert.deepEqual(posts.map((p) => p[0]), ['/api/carts/cart1/line-items/bulk', '/api/carts', '/api/carts/cart2/line-items/bulk'])
+		assert.equal(fresh.cart.id, 'cart2')
+	})
+})
+
+test('order again without a token, and with none to be found, asks the shopper to open the order (D484)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const svc = new m.CartService(async () => Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 }))
+		await assert.rejects(svc.reorder({ orderNumber: '1042' }), (err) => err.status === 404 && /Open this order again/.test(err.message))
+	})
+})
+
+test('the store record says when order again and quick order are on (D484)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'quick-order', title: 'Order again and quick order', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.quickOrder, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.quickOrder, { active: false })
+})
+
+test('a variant carries its boxes and cartons, and none while the switch is off (D485)', () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', available: 3, in_stock: true }
+	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, available: 0, in_stock: false }] }), product(), false)
+	assert.deepEqual(v.packs, [
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false },
+	])
+	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
+})
+
+test('a pack line in the bag and on the order says its pack and units; a single line says none (D485)', () => {
+	const l = m.toCartLine(cartLine({ quantity: 2, pack_id: 5, pack_name: 'Box of 12', pack_units: 12 }))
+	assert.deepEqual([l.qty, l.packId, l.packName, l.packUnits], [2, '5', 'Box of 12', 12])
+	const single = m.toCartLine(cartLine())
+	assert.deepEqual([single.packId, single.packName, single.packUnits], [null, null, null])
+
+	const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: money(54000, 'INR'), shipping: money(0, 'INR'), discount: money(0, 'INR'), tax: money(0, 'INR'), tax_inclusive: true, total: money(54000, 'INR'), refunded: money(0, 'INR'), address: {}, created_at: '', updated_at: '',
+		line_items: [
+			{ id: 1, sku: 'TEE', title: 'Tee', quantity: 2, shipped_quantity: 0, unit_price: money(27000, 'INR'), total: money(54000, 'INR'), pack_name: 'Box of 12', pack_units: 12 },
+			{ id: 2, sku: 'TEE', title: 'Tee', quantity: 1, shipped_quantity: 0, unit_price: money(2500, 'INR'), total: money(2500, 'INR') },
+		] }
+	const lines = m.toOrder(order).lineItems
+	assert.deepEqual([lines[0].packName, lines[0].packUnits], ['Box of 12', 12])
+	assert.deepEqual([lines[1].packName, lines[1].packUnits], [null, null])
+})
+
+test('adding a pack sends its id beside the variant, and a single add sends none (D485)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const posts = []
+		const svc = new m.CartService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (init?.method === 'POST') posts.push([path, init.body && JSON.parse(init.body)])
+			if (path === '/api/carts') return Response.json({ data: { id: 'cart1', status: 'open', currency: 'INR', line_items: [] } })
+			return Response.json({ data: { id: 'cart1', status: 'open', currency: 'INR', line_items: [cartLine({ quantity: 2, pack_id: 5, pack_name: 'Box of 12', pack_units: 12 })] } })
+		})
+		const cart = await svc.addToCart({ variantId: '11', packId: '5', qty: 2 })
+		assert.equal(cart.lineItems[0].packName, 'Box of 12')
+		await svc.addToCart({ variantId: '11', qty: 1 })
+		assert.deepEqual(posts.filter((p) => p[0].endsWith('/line-items')).map((p) => p[1]), [
+			{ variant_id: 11, quantity: 2, pack_id: 5 },
+			{ variant_id: 11, quantity: 1 },
+		])
+	})
+})
+
+test('the store record says when pack sizes are on (D485)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'pack-sizes', title: 'Pack sizes', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.packSizes, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.packSizes, { active: false })
+})
+
+test('bookings: the slots of a product are read and the chosen one is held for its variant in the bag (D463)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	const seen = []
+	const svc = new m.CartService(async (url, init) => {
+		const u = new URL(String(url))
+		seen.push([init?.method ?? 'GET', u.pathname, init?.body ? JSON.parse(init.body) : null])
+		if (u.pathname.endsWith('/slots')) return Response.json({ data: { bookable: true, minutes: 30, slots: [{ date: '2026-12-12', time: '10:00', left: 2 }] } })
+		return Response.json({ data: { variant_id: 7, date: '2026-12-12', time: '10:00', minutes: 30, when: 'Sat 12 Dec 2026, 10:00–10:30' } })
+	})
+	const offer = await svc.bookingSlots(5)
+	assert.deepEqual([offer.bookable, offer.slots[0].time], [true, '10:00'])
+	const held = await svc.setLineBooking({ cartId: 'cart_b', variantId: '7', date: '2026-12-12', time: '10:00' })
+	assert.equal(held.when, 'Sat 12 Dec 2026, 10:00–10:30')
+	assert.deepEqual(seen, [
+		['GET', '/x/bookings/products/5/slots', null],
+		['PUT', '/x/bookings/carts/cart_b/bookings', { variant_id: 7, date: '2026-12-12', time: '10:00' }],
+	])
+})
+
+test('an order carries its proof of delivery: the code while it is on its way, and the rider’s photo (D472)', () => {
+	m.BaseService.setCredentials({ apiUrl: 'https://engine.test', proxyPath: undefined })
+	const o = m.toOrder({ ...cashfreeOrder, delivery_proof: { otp: '0427', photo_url: '/media/stores/s/abc.jpg' } })
+	// The photo is the engine's, so it is fetched from the engine, not the storefront.
+	assert.deepEqual(o.deliveryProof, { otp: '0427', photoUrl: 'https://engine.test/media/stores/s/abc.jpg', otpVerifiedAt: null })
+	m.BaseService.setCredentials({ apiUrl: undefined })
+	assert.equal(m.toOrder(cashfreeOrder).deliveryProof, null)
 })

@@ -36,6 +36,23 @@ export class StoreFacts extends BaseService {
 		)
 	}
 
+	/**
+	 * Whether the store has at least one approved seller, from the public
+	 * seller list. The engine has no marketplace switch: a store sells for
+	 * others once it has created a seller (D308). An engine without the route,
+	 * or one that fails, reads as none, so the seller pages stay shut.
+	 */
+	hasSellers(): Promise<boolean> {
+		return remember(this.key('has-sellers'), async () => {
+			try {
+				const list = await this.data<unknown[] | null>('/api/vendors', { query: { limit: 1 } })
+				return Array.isArray(list) && list.length > 0
+			} catch {
+				return false
+			}
+		})
+	}
+
 	/** Enabled plugins by key. A module that is not installed has no key here. */
 	plugins(): Promise<Map<string, Plugin>> {
 		return remember(this.key('plugins'), async () => {

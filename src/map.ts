@@ -15,6 +15,7 @@
  */
 import type {
 	AddOn,
+	ColourLink,
 	Address,
 	Cart,
 	CartOffer,
@@ -26,6 +27,8 @@ import type {
 	Customer,
 	IdentityAddress,
 	Order,
+	OrderMessage,
+	OrderSeller,
 	PartialCOD,
 	ReplacementOffer,
 	ReplacementRequest,
@@ -35,8 +38,10 @@ import type {
 	SearchDoc,
 	SizeChart,
 	Variant,
+	VariantPack,
 	Vendor,
 	FreeShipping,
+	DiscountedLine,
 } from './engine'
 import { minorToMajor, toMajor, type Money } from './money'
 import type { CartExtras, StorefrontAddress } from './browser'
@@ -99,6 +104,12 @@ function highlightsOf(p: Product): string[] {
 	return raw.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean)
 }
 
+/** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
+function minQuantityOf(raw: unknown): number {
+	const n = Number(raw)
+	return Number.isInteger(n) && n > 1 ? n : 1
+}
+
 function freeGiftOf(p: Product): string | null {
 	const raw = p.metadata?.free_gift
 	return typeof raw === 'string' && raw.trim() ? raw.trim() : null
@@ -156,6 +167,22 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		// Values in option order — `options[i]` answers `p.options[i]`.
 		options: arr(v.options).map((value, i) => ({ optionId: str(options[i]?.id), value })),
 		metadata: v.metadata ?? null,
+		/** The boxes and cartons this variant is also sold in (D485); empty while the store's Pack sizes switch is off. */
+		packs: arr(v.packs).map(toPack),
+	}
+}
+
+/** One pack (D485). `available` counts whole packs, and `price` is for one pack. */
+function toPack(k: VariantPack) {
+	return {
+		id: str(k.id),
+		name: k.name,
+		units: k.units,
+		price: toMajor(k.price),
+		ownPrice: k.own_price,
+		sku: k.sku ?? null,
+		available: k.available,
+		inStock: k.in_stock,
 	}
 }
 
@@ -208,8 +235,9 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		currencyCode: p.currency,
 		price: lead ? toMajor(lead.price) : 0,
 		mrp: lead ? toMajor(lead.compare_at_price ?? lead.price) : 0,
-		minPrice: prices.length ? Math.min(...prices) : 0,
-		maxPrice: prices.length ? Math.max(...prices) : 0,
+		// Hidden from a guest (D449): one null makes the range unknown, never 0.
+		minPrice: prices.includes(null as unknown as number) ? null : prices.length ? Math.min(...prices) : 0,
+		maxPrice: prices.includes(null as unknown as number) ? null : prices.length ? Math.max(...prices) : 0,
 		sku: lead?.sku ?? null,
 		barcode: lead?.barcode ?? null,
 		weight: lead?.weight_grams ?? null,
@@ -223,6 +251,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		// What the buy box says beside the price (D134): plain text, drawn as text.
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
+		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
@@ -268,7 +298,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 
 /** A Meilisearch hit — the search index's document, which is thinner than a product. */
 export function fromSearchDoc(d: SearchDoc) {
-	const price = minorToMajor(d.price_minor, d.currency)
+	// Null for a guest of a members-only shop (D449), as toMajor keeps it.
+	const price = d.price_minor === null ? (null as unknown as number) : minorToMajor(d.price_minor, d.currency)
 	return {
 		id: str(d.id),
 		slug: d.slug,
@@ -279,7 +310,7 @@ export function fromSearchDoc(d: SearchDoc) {
 		price,
 		mrp: price,
 		minPrice: price,
-		maxPrice: minorToMajor(d.price_max_minor, d.currency),
+		maxPrice: d.price_max_minor === null ? null : minorToMajor(d.price_max_minor, d.currency),
 		thumbnail: mediaUrl(d.image),
 		image_url: mediaUrl(d.image),
 		images: mediaUrl(d.image) ?? '',
@@ -408,6 +439,12 @@ export function toEngineAddress(a: StorefrontAddress): Address {
 	}
 }
 
+/** The pin a kept address carries, for the engine's delivery options: local
+ *  delivery priced by distance is offered only with one (D471). */
+export function pinQuery(a: { lat?: unknown; lng?: unknown } | null | undefined): { lat?: number; lng?: number } {
+	return a && Number.isFinite(a.lat) && Number.isFinite(a.lng) ? { lat: Number(a.lat), lng: Number(a.lng) } : {}
+}
+
 /** An address-book entry (ext/identity) to the storefront's Address. */
 export function fromIdentityAddress(a: IdentityAddress, email?: string) {
 	const [firstName, ...rest] = (a.name ?? '').trim().split(/\s+/)
@@ -492,6 +529,12 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		shipsFrom: l.ships_from || null,
 		/** How many of the line the shopper asked to be gift-wrapped, 0 for none (D433). */
 		giftWrapQty: l.gift_wrap_qty ?? 0,
+		/** The product's minimum across all its lines (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(l.min_quantity),
+		/** The pack the line is bought as (D485), or null for single units. `qty` and `price` are then per pack. */
+		packId: l.pack_id ? str(l.pack_id) : null,
+		packName: l.pack_name || null,
+		packUnits: l.pack_units ?? null,
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,
@@ -538,6 +581,8 @@ export function toCart(
 		savingAmount: money(discountMinor),
 		couponCode: extras.discount?.code ?? null,
 		discount: extras.discount ?? null,
+		/** The bag lines a typed buy-X-get-Y code marks (engine D466): `[{ lineId, qty, amount }]`. */
+		discountLines: toDiscountedLines(extras.discount?.lines, currency),
 		/** The gift card on the bag (D250). Checkout's quote says what it pays; this is only what is on it. */
 		giftCard: extras.giftCard
 			? {
@@ -554,6 +599,8 @@ export function toCart(
 		answers: extras.answers ?? null,
 		/** Gift wrapping asked for (D429). Its price is the quote's, not added to this estimate. */
 		giftWrap: extras.giftWrap === true,
+		/** The delivery slot chosen (D435), with its label; null when none. */
+		deliverySlot: extras.deliverySlot ? withSlotLabel(extras.deliverySlot) : null,
 		/** The shopper's note for the order (D345), kept on the engine's cart. Empty when none. */
 		note: c.note ?? '',
 		tax: 0,
@@ -648,6 +695,9 @@ function toOrderLine(l: OrderLine, currency: string) {
 		shipsFrom: l.ships_from || null,
 		/** How many of the line were gift-wrapped and charged for, 0 for none (D433). */
 		giftWrapQty: l.gift_wrap_qty ?? 0,
+		/** The pack the line was bought as (D485), or null for single units. `qty` and `price` are then per pack. */
+		packName: l.pack_name || null,
+		packUnits: l.pack_units ?? null,
 		designId: l.metadata?.design?.id ?? null,
 		designPreview: mediaUrl(l.metadata?.design?.preview_url),
 		files: [],
@@ -685,6 +735,8 @@ export function toOrder(o: Order) {
 		codCharges: toMajor(o.payment_fee),
 		/** What gift wrapping added (D429); null when not asked for, 0 when the store wraps free. */
 		giftWrap: o.gift_wrap ? toMajor(o.gift_wrap) : null,
+		/** The delivery day and window the shopper chose (D435), with its label; null when none. */
+		deliverySlot: o.delivery_slot ? withSlotLabel(o.delivery_slot) : null,
 		/** What gift cards paid (D250); `total` is what the payment method took, so the order came to the two together. */
 		giftCardAmount: toMajor(o.gift_card),
 		/** Gift cards this order bought, with their codes for the buyer. */
@@ -714,6 +766,18 @@ export function toOrder(o: Order) {
 		 * Null where the store does not take them.
 		 */
 		replacement: toReplacementOffer(o.replacement),
+		/**
+		 * Proof of delivery (D472): `otp` is the 4-digit code the shopper gives the rider at the door,
+		 * set while the order is on its way in a store that asks for one; `photoUrl` is the rider's
+		 * photo of the parcel handed over. Null when there is neither.
+		 */
+		deliveryProof: o.delivery_proof
+			? {
+					otp: o.delivery_proof.otp || null,
+					photoUrl: mediaUrl(o.delivery_proof.photo_url) || null,
+					otpVerifiedAt: o.delivery_proof.otp_verified_at || null,
+				}
+			: null,
 		userEmail: o.email,
 		email: o.email,
 		phone: o.phone ?? null,
@@ -846,6 +910,21 @@ export function toAddOn(a: AddOn) {
 	}
 }
 
+/**
+ * A colour swatch on a product page (D473): `hex` draws it, and without one
+ * the sibling's `thumbnail` does. `name` may be empty; the title then labels it.
+ */
+export function toColourLink(c: ColourLink) {
+	return {
+		productId: str(c.product_id),
+		slug: c.slug,
+		title: c.title,
+		name: c.name ?? '',
+		hex: c.hex ?? '',
+		thumbnail: mediaUrl(c.image_url ?? null),
+	}
+}
+
 /** A listed code for one basket, in major units (D133). */
 export function toCartOffer(o: CartOffer, currency: string) {
 	const isPercent = o.kind === 'percentage'
@@ -854,15 +933,30 @@ export function toCartOffer(o: CartOffer, currency: string) {
 		title: o.title,
 		isPercent,
 		freeShipping: o.kind === 'free_shipping',
-		/** The percentage for a percentage code, the amount for a fixed one. */
-		value: isPercent ? (o.value_bp ?? 0) / 100 : minorToMajor(o.value_minor ?? 0, currency),
+		/** The percentage for a percentage code, the amount for a fixed one; for buy X get Y, the percentage off what the shopper gets (100 is free). */
+		value:
+			isPercent || o.kind === 'buy_x_get_y' ? (o.value_bp ?? 0) / 100 : minorToMajor(o.value_minor ?? 0, currency),
 		minAmount: o.min_subtotal_minor ? minorToMajor(o.min_subtotal_minor, currency) : null,
 		applies: o.applies,
 		amount: o.amount ? toMajor(o.amount) : null,
 		remaining: o.remaining ? toMajor(o.remaining) : null,
 		reason: o.reason ?? '',
 		autoApply: !!o.auto_apply,
+		/** Buy X get Y (engine D466): buy this many, get that many; zero on every other kind. */
+		buyQty: o.buy_quantity ?? 0,
+		getQty: o.get_quantity ?? 0,
+		/** When a buy-X-get-Y offer applies, the bag lines it marks. */
+		lines: toDiscountedLines(o.lines, currency),
 	}
+}
+
+/** A buy-X-get-Y offer's lines in the storefront's names and major units. */
+export function toDiscountedLines(lines: DiscountedLine[] | null | undefined, currency: string) {
+	return (lines ?? []).map((l) => ({
+		lineId: String(l.line_id),
+		qty: l.quantity,
+		amount: minorToMajor(l.amount_minor, currency),
+	}))
 }
 
 /**
@@ -951,4 +1045,51 @@ export function toFreeShipping(f: FreeShipping) {
 		remaining: f.remaining ? toMajor(f.remaining) : null,
 		subtotal: toMajor(f.subtotal),
 	}
+}
+
+/**
+ * One message on an order (D448). `url` opens an attachment through the order's key, so it is
+ * made by the service that holds the key and passed in here.
+ */
+export function toOrderMessage(m: OrderMessage, url: (key: string) => string) {
+	return {
+		id: str(m.id),
+		sellerId: m.vendor_id === null ? null : str(m.vendor_id),
+		author: m.author,
+		body: m.body,
+		files: arr(m.files).map((f) => ({
+			id: f.id,
+			filename: f.filename,
+			contentType: f.content_type,
+			size: f.size_bytes,
+			url: url(f.id),
+		})),
+		createdAt: m.created_at,
+	}
+}
+
+/** One seller on an order, for "Rate the seller" (D452): `rating` is the buyer's own, once given. */
+export function toOrderSeller(s: OrderSeller) {
+	return {
+		id: str(s.vendor_id),
+		slug: s.slug,
+		name: s.name,
+		canRate: s.can_rate,
+		rating: s.rating ?? null,
+		comment: s.comment ?? '',
+	}
+}
+
+/**
+ * A delivery slot (D435) with the words the engine writes for it: "Tue 8 Dec, 09:00–12:00". Built from
+ * the date's parts, since `new Date('2026-12-08')` is midnight UTC and the 7th west of Greenwich.
+ */
+export function withSlotLabel(slot: { date: string; window: string }) {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(slot.date)
+	const window = slot.window.replace('-', '–')
+	if (!m) return { date: slot.date, window: slot.window, label: `${slot.date}, ${window}` }
+	const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+		.format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+		.replace(',', '')
+	return { date: slot.date, window: slot.window, label: `${day}, ${window}` }
 }

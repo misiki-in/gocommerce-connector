@@ -13,6 +13,23 @@ export class NewsletterService extends BaseService {
 		})
 	}
 
+	/**
+	 * The signup popup (engine D467): what the store's popup asks for (`popup_ask`: an email, a
+	 * phone, or nothing), and the welcome code back. The contact joins the list only with
+	 * `consent`, the box the shopper ticked. `website` is the honeypot.
+	 */
+	async popup({ email, phone, consent, website }: { email?: string; phone?: string; consent?: boolean; website?: string }) {
+		return this.data<{ subscribed: boolean; code?: string }>('/x/newsletter/popup', {
+			method: 'POST',
+			body: {
+				...(email ? { email: String(email).trim() } : {}),
+				...(phone ? { phone: String(phone).trim() } : {}),
+				consent: !!consent,
+				...(website ? { website } : {}),
+			},
+		})
+	}
+
 	/** The token from the unsubscribe link in a newsletter email. */
 	async unsubscribe(token: string) {
 		return this.data<{ status: 'unsubscribed' }>('/x/newsletter/unsubscribe', {

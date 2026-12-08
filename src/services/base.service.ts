@@ -1,8 +1,14 @@
 import type { Credentials } from '../config'
-import type { Envelope } from '../engine'
+import type { Envelope, Order } from '../engine'
 import { GoCommerceError } from '../errors'
 import { resolveRestLocally } from '../rest-guard'
-import { currentMe, rememberCartId, sessionToken, storedCartId } from '../browser'
+import { currentMe, placedOrder, rememberCartId, sessionToken, storedCartId } from '../browser'
+
+/** Whether this store hides prices from guests (D449), set from the store record. */
+let membersPrices = false
+export const setMembersPrices = (on: boolean) => {
+	membersPrices = on
+}
 
 type Query = Record<string, string | number | boolean | null | undefined | (string | number)[]>
 
@@ -137,6 +143,12 @@ export class BaseService {
 			const token = sessionToken()
 			if (!token) throw new GoCommerceError('Please sign in to continue.', 401, 'unauthorized')
 			headers.Authorization = `Bearer ${token}`
+		} else if (membersPrices && !headers.Authorization) {
+			// A signed-in shopper's reads carry their session too, only in a store whose engine answers
+			// a read with no session without prices (GoCommerce D449): every other store's reads stay
+			// as they were, with no extra preflight.
+			const token = sessionToken()
+			if (token) headers.Authorization = `Bearer ${token}`
 		}
 
 		const init: RequestInit = {
@@ -195,6 +207,16 @@ export class BaseService {
 	/** The bare payload, for the many callers that never look at `meta`. */
 	protected async data<T>(path: string, req: EngineRequest = {}): Promise<T> {
 		return (await this.engine<T>(path, req)).data
+	}
+
+	/**
+	 * An order's access token: the one this browser keeps (placed here, or opened from its email),
+	 * else the signed-in account's. Undefined when neither holds it.
+	 */
+	protected async orderToken(number: string): Promise<string | undefined> {
+		const kept = placedOrder(number)?.token
+		if (kept || !sessionToken()) return kept
+		return (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
 	}
 
 	/**
