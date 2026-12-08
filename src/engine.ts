@@ -469,6 +469,13 @@ export type Order = {
 	replacement?: ReplacementOffer | null
 	/** The handover (D472): the code to give the rider, while it is on its way in a store that asks for one, and the rider's photo. */
 	delivery_proof?: { otp?: string; photo_url?: string; otp_verified_at?: string } | null
+	/** What store credit paid (D488), beside `total` as `gift_card` is, and how much of it has gone back on a cancel or refund. */
+	store_credit?: Money
+	store_credit_returned?: Money
+	/** The coupon this order earned its buyer for their next order (D492), once issued. Only on a single order. */
+	next_order_coupon?: NextOrderCoupon | null
+	/** On the shopper's copy (D493): Meta counts this cash-on-delivery sale on delivery, so the pixel must not fire Purchase. */
+	meta_purchase_deferred?: boolean
 	access_token?: string
 	created_at: string
 	updated_at: string
@@ -499,7 +506,37 @@ export type ReplacementRequest = {
 	pickup_note?: string
 	/** A return's record on the order once the store has the goods back (D355). */
 	return_id?: number
+	/**
+	 * An exchange at another price (D489): what the shopper pays for a dearer choice, or gets back
+	 * for a cheaper one; neither at the same price. `difference_status` is due, paid or lapsed;
+	 * awaiting_item, refund_pending, refunded or refund_failed. An unpaid difference lapses at `difference_due_by`.
+	 */
+	pay_difference?: Money
+	refund_difference?: Money
+	difference_status?: string
+	difference_due_by?: string
+	item_received_at?: string
 	created_at: string
+}
+
+/** The coupon an order earned for the buyer's next order (D492): a percentage (`value_bp`, 1000 is 10%) or an amount off. */
+export type NextOrderCoupon = {
+	discount_id: number
+	code: string
+	value_bp?: number
+	amount?: Money
+	min_order?: Money
+	expires_at: string
+	used: boolean
+	/** False once revoked: the order that earned it was cancelled. */
+	active: boolean
+}
+
+/** The signed-in shopper's store credit (D488), newest entry first. */
+export type StoreCreditAccount = {
+	email: string
+	balance: Money
+	entries: { id: number; kind: string; amount: Money; reason: string; order_id?: number; order_number?: string; created_at: string }[] | null
 }
 
 /**
@@ -549,6 +586,8 @@ export type CheckoutQuote = {
 	gift_wrap?: Money
 	/** What a gift card on the cart pays (D250); `total` is what is left for the payment method. */
 	gift_card?: { last4: string; amount: Money } | null
+	/** What the signed-in shopper's store credit pays (D488), present only when some is used; after the gift card. */
+	store_credit?: Money
 	total: Money
 	/** The split when the method is `cod_partial` (D297). */
 	partial_cod?: PartialCOD | null

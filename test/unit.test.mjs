@@ -3933,6 +3933,7 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 			codCharges: 40,
 			giftWrap: null,
 			giftCard: null,
+			storeCredit: null,
 			partialCod: null,
 			total: 1151.19,
 		})
@@ -4482,7 +4483,7 @@ test('a total that moved since the quote is refused with the new figures, and co
 		const changes = []
 		svc.expectTotal({ cartId: 'cart_q', total: 1151, onChange: (...args) => changes.push(args) })
 		const refused = await svc.checkoutCOD({ cartId: 'cart_q' }).catch((e) => e)
-		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, total: 1201, partialCod: null }
+		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, storeCredit: null, total: 1201, partialCod: null }
 		const sentence = 'Your total changed to ₹1,201. Check the new total and confirm again.'
 		assert.deepEqual([refused.status, refused.message, refused.details], [409, sentence, figures])
 		assert.deepEqual(changes, [[figures, sentence]])
@@ -6029,6 +6030,103 @@ test('bookings: the slots of a product are read and the chosen one is held for i
 		['GET', '/x/bookings/products/5/slots', null],
 		['PUT', '/x/bookings/carts/cart_b/bookings', { variant_id: 7, date: '2026-12-12', time: '10:00' }],
 	])
+})
+
+test('an order says when Meta counts its Purchase on delivery, so the pixel stays quiet; otherwise it does not (D493)', () => {
+	assert.equal(m.toOrder({ ...cashfreeOrder, meta_purchase_deferred: true }).metaPurchaseDeferred, true)
+	assert.equal(m.toOrder(cashfreeOrder).metaPurchaseDeferred, false)
+})
+
+test('an order carries the coupon it earned for the next order, in rupees; one that earned none says null (D492)', () => {
+	const o = m.toOrder({
+		...cashfreeOrder,
+		next_order_coupon: { discount_id: 3, code: 'THANKS-K7Q2', value_bp: 1000, min_order: inr(50000), expires_at: '2027-01-07T00:00:00Z', used: false, active: true },
+	})
+	assert.deepEqual(o.nextOrderCoupon, { code: 'THANKS-K7Q2', percent: 10, amount: null, minOrder: 500, expiresAt: '2027-01-07T00:00:00Z', used: false, active: true })
+	const fixed = m.toOrder({ ...cashfreeOrder, next_order_coupon: { discount_id: 4, code: 'FLAT', amount: inr(15000), expires_at: '2027-01-07T00:00:00Z', used: true, active: false } })
+	assert.deepEqual([fixed.nextOrderCoupon.percent, fixed.nextOrderCoupon.amount, fixed.nextOrderCoupon.minOrder, fixed.nextOrderCoupon.used, fixed.nextOrderCoupon.active], [null, 150, null, true, false])
+	assert.equal(m.toOrder(cashfreeOrder).nextOrderCoupon, null)
+})
+
+test('an exchange at another price shows the difference, and paying it goes as the signed-in shopper and answers as checkout does (D489)', async () => {
+	globalThis.window = {
+		location: { origin: 'http://storefront.test' },
+		localStorage: { getItem: () => 'tok', setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const base = { id: 6, kind: 'exchange', status: 'approved', lines: [], description: '', photos: [], pickup_status: '', created_at: '2026-12-01T10:00:00Z' }
+	try {
+		const due = m.toReplacementRequest({ ...base, pay_difference: inr(20000), difference_status: 'due', difference_due_by: '2026-12-08T10:00:00Z' })
+		assert.deepEqual([due.payDifference, due.refundDifference, due.differenceStatus, due.differenceDueBy, due.itemReceivedAt], [200, null, 'due', '2026-12-08T10:00:00Z', null])
+		const back = m.toReplacementRequest({ ...base, refund_difference: inr(5000), difference_status: 'refunded', item_received_at: '2026-12-05T10:00:00Z' })
+		assert.deepEqual([back.payDifference, back.refundDifference, back.differenceStatus, back.itemReceivedAt], [null, 50, 'refunded', '2026-12-05T10:00:00Z'])
+		const same = m.toReplacementRequest(base)
+		assert.deepEqual([same.payDifference, same.refundDifference, same.differenceStatus, same.differenceDueBy], [null, null, null, null])
+
+		let sent
+		const svc = new m.OrderService(async (url, init) => {
+			sent = { url, init }
+			const order = { id: 9, number: 'GC-000090', status: 'pending', payment_status: 'pending', payment_provider: 'razorpay', currency: 'INR', total: inr(20000), address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'client_action', provider: 'razorpay', reference: 'order_r1', client_data: { razorpay_order_id: 'order_r1' } } } }, { status: 201 })
+		})
+		const paid = await svc.payExchangeDifference({ orderNo: ' GC-000070 ', requestId: '6', paymentMethod: 'RAZORPAY' })
+		assert.equal(sent.url, 'http://engine.test/x/identity/me/orders/GC-000070/replacements/6/pay')
+		assert.equal(sent.init.method, 'POST')
+		assert.equal(sent.init.headers.Authorization, 'Bearer tok')
+		assert.deepEqual(JSON.parse(sent.init.body), { payment_method: 'razorpay' })
+		assert.deepEqual([paid.orderNo, paid.order.total, paid.payment.kind, paid.payment.reference, paid.payment.clientData.razorpay_order_id], ['GC-000090', 200, 'client_action', 'order_r1', 'order_r1'])
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})
+
+test('store credit: the balance is read, what the shopper asks to use goes to the quote and checkout, and the order says what it paid (D488)', async () => {
+	quoteBrowser({ ...shopper, storeCredit: 250 })
+	const asked = []
+	let placed
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (u.pathname === '/api/checkout/quote') {
+			asked.push(JSON.parse(init.body))
+			return Response.json({ data: { subtotal: inr(100000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), store_credit: inr(25000), total: inr(75000) } })
+		}
+		if (u.pathname === '/api/checkout/cod') {
+			placed = JSON.parse(init.body)
+			const order = { ...cashfreeOrder, payment_provider: 'cod', total: inr(75000), store_credit: inr(25000), store_credit_returned: inr(0) }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const quote = await svc.getQuote({ method: 'COD' })
+		assert.equal(asked[0].store_credit_minor, 25000)
+		assert.deepEqual([quote.storeCredit, quote.total], [250, 750])
+		const res = await svc.checkout('cod')
+		assert.equal(placed.store_credit_minor, 25000)
+		assert.deepEqual([res.order.storeCreditAmount, res.order.storeCreditReturned], [250, 0])
+		assert.deepEqual([m.toOrder(cashfreeOrder).storeCreditAmount, m.toCheckoutQuote({ total: inr(100) }).storeCredit], [0, null], 'none used reads as none')
+
+		globalThis.window.localStorage.setItem('gocommerce_token', 'tok')
+		let status = 200
+		const users = new m.UserService(async (url, init) => {
+			assert.equal(new URL(String(url)).pathname, '/x/identity/me/store-credit')
+			assert.match(String(init.headers.Authorization), /^Bearer /)
+			if (status === 404) return Response.json({ error: { code: 'not_found', message: 'store credit is off' } }, { status: 404 })
+			return Response.json({ data: { email: 'asha@example.com', balance: inr(40000), entries: [{ id: 2, kind: 'refund', amount: inr(40000), reason: 'Refund on GC-5', order_id: 5, order_number: 'GC-5', created_at: '2026-12-01T00:00:00Z' }] } })
+		})
+		assert.deepEqual(await users.storeCredit(), {
+			on: true, balance: 400, currency: 'INR',
+			entries: [{ id: '2', kind: 'refund', amount: 400, reason: 'Refund on GC-5', orderNo: 'GC-5', createdAt: '2026-12-01T00:00:00Z' }],
+		})
+		status = 404
+		assert.deepEqual(await users.storeCredit(), { on: false, balance: 0, currency: '', entries: [] })
+	} finally {
+		leaveBrowser()
+	}
 })
 
 test('an order carries its proof of delivery: the code while it is on its way, and the rider’s photo (D472)', () => {

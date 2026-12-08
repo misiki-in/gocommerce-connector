@@ -1,6 +1,6 @@
-import type { DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
+import type { CheckoutResult, DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { toOrder, toOrderMessage, toReplacementRequest } from '../map'
+import { toCheckoutResult, toOrder, toOrderMessage, toReplacementRequest } from '../map'
 import { toMajor } from '../money'
 import { inBrowser, placedOrder, placedOrderForCart, rememberOrder, sessionToken } from '../browser'
 import { BaseService, emptyPage, mediaUrl, toPage } from './base.service'
@@ -294,6 +294,38 @@ export class OrderService extends BaseService {
 			{ method: 'POST', body, auth: true },
 		)
 		return toReplacementRequest(req)
+	}
+
+	/**
+	 * Pays the difference on an approved exchange for a dearer item (D489), as the signed-in shopper,
+	 * while its `differenceStatus` is `due` and before `differenceDueBy`. `requestId` is the request's
+	 * `id` from `order.replacement.requests`; `paymentMethod` an online method's engine code (the
+	 * store's first when left out). Answers as `checkoutService.checkout` does: open `payment` the
+	 * same way. Nothing to pay, already paid or lapsed is a 409 GoCommerceError with the engine's sentence.
+	 */
+	async payExchangeDifference({
+		orderNo,
+		requestId,
+		paymentMethod,
+		returnUrl,
+	}: {
+		orderNo: string
+		requestId: string
+		paymentMethod?: string
+		returnUrl?: string
+	}) {
+		const result = await this.data<CheckoutResult>(
+			`/x/identity/me/orders/${encodeURIComponent(orderNo.trim())}/replacements/${encodeURIComponent(requestId)}/pay`,
+			{
+				method: 'POST',
+				body: {
+					...(paymentMethod ? { payment_method: paymentMethod.toLowerCase() } : {}),
+					...(returnUrl ? { return_url: returnUrl } : {}),
+				},
+				auth: true,
+			},
+		)
+		return toCheckoutResult(result)
 	}
 
 	/** Everything the signed-in shopper has bought, once each, most recent first. */
