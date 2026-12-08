@@ -72,6 +72,8 @@ test('minor units become the number the storefront renders, per currency', () =>
 	assert.equal(m.toMinor(19.99, 'USD'), 1999, '19.99 * 100 is 1998.999…, and must round, not truncate')
 	assert.equal(m.toMinor(2500, 'JPY'), 2500)
 	assert.equal(m.toMajor(null), 0)
+	// A members-only shop's guest gets no price (D447): it stays unknown, never 0.
+	assert.equal(m.toMajor({ amount_minor: null, currency: 'INR' }), null)
 })
 
 // ---------------------------------------------------------------- products
@@ -2871,6 +2873,28 @@ test('guest checkout reads the store’s own switch, and stays on when the engin
 	down = true
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.isGuestCheckout, { active: true })
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.signInToShop, { active: false })
+})
+
+test('a members-only store that shows its products lets guests browse without prices (D447)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let settings = { show_products: true, close_signups: true }
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: [{ key: 'sign-in-to-shop', title: 'Members', settings }] })
+		return Response.json({ data: [] })
+	})
+	let p = (await svc.getStoreByIdOrDomain()).plugins
+	assert.deepEqual([p.signInToShop, p.pricesForMembers, p.closedSignups, p.isGuestCheckout], [{ active: false }, { active: true }, { active: true }, { active: false }])
+	m.clearStoreCache()
+	settings = {}
+	p = (await svc.getStoreByIdOrDomain()).plugins
+	assert.deepEqual([p.signInToShop, p.pricesForMembers, p.closedSignups], [{ active: true }, { active: false }, { active: false }], 'both settings are off until set')
+
+	const hidden = m.toProduct(product({ variants: [{ ...product().variants[0], price: { amount_minor: null, currency: 'INR' }, compare_at_price: null }] }))
+	assert.deepEqual([hidden.price, hidden.minPrice, hidden.maxPrice], [null, null, null])
 })
 
 test('a store whose customers must sign in to shop says so, and takes no guest checkout (D341)', async () => {
