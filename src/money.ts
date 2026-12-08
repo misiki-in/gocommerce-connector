@@ -53,6 +53,9 @@ export type Money = { amount_minor: number; currency: string }
  */
 export function toMajor(money: Money | null | undefined): number {
 	if (!money) return 0
+	// A members-only shop's engine sends a guest every price as null (GoCommerce D449). It stays
+	// null, so the storefront says "Sign in to see prices" rather than showing a price of 0.
+	if (money.amount_minor === null) return null as unknown as number
 	return minorToMajor(money.amount_minor, money.currency)
 }
 

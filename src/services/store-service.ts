@@ -1,4 +1,5 @@
 import { keep, recall } from '../cache'
+import { setMembersPrices } from './base.service'
 import type { StorePassAnswer, StoreProfile } from '../engine'
 import { GoCommerceError } from '../errors'
 import { toMinor } from '../money'
@@ -189,6 +190,8 @@ export class StoreService extends BaseService {
 		const code = ready.currency
 		const sameCurrency = (base.currency?.code ?? base.currencyCode) === code
 		const flag = (on: boolean) => ({ ...(on ? { active: true } : { active: false }) })
+		const members = (plugins.get('sign-in-to-shop')?.settings ?? {}) as Record<string, unknown>
+		setMembersPrices(plugins.has('sign-in-to-shop') && members.show_products === true)
 		const basePlugins = (base.plugins ?? {}) as Record<string, Record<string, unknown>>
 		return {
 			// Only what the owner filled in: an empty name keeps the static one.
@@ -266,7 +269,11 @@ export class StoreService extends BaseService {
 				isGuestCheckout: flag((!plugins.size || plugins.has('guest-checkout')) && !plugins.has('sign-in-to-shop')),
 				// D341: only signed-in customers may browse, so the storefront puts a sign-in screen
 				// in front of its shopping pages. The engine refuses a guest's order either way.
-				signInToShop: flag(plugins.has('sign-in-to-shop')),
+				// D449: unless the store shows its products, when guests browse and see no prices.
+				signInToShop: flag(plugins.has('sign-in-to-shop') && members.show_products !== true),
+				pricesForMembers: flag(plugins.has('sign-in-to-shop') && members.show_products === true),
+				// D449: no new accounts from the storefront; the store adds its customers.
+				closedSignups: flag(plugins.has('sign-in-to-shop') && members.close_signups === true),
 				// D445: the robot check on the contact, enquiry and dealer forms. The site key is
 				// public; the secret stays in the engine, which checks each form's token.
 				turnstile: {
