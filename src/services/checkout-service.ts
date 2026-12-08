@@ -1,6 +1,6 @@
 import type { Cart, CheckoutQuote, CheckoutResult, DeliverySlotOffer } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { pinQuery, toCheckoutQuote, toEngineAddress, toOrder, withSlotLabel } from '../map'
+import { pinQuery, toCheckoutQuote, toCheckoutResult, toEngineAddress, withSlotLabel } from '../map'
 import { minorToMajor, toMinor } from '../money'
 import {
 	cartExtras,
@@ -289,19 +289,7 @@ export class CheckoutService extends BaseService {
 			...(paymentData ? { payment_data: paymentData } : {}),
 			...(metadata ? { metadata } : {}),
 		})
-		const data = result.payment.client_data ?? {}
-		return {
-			orderNo: result.order.number,
-			order: toOrder(result.order),
-			payment: {
-				kind: result.payment.kind,
-				provider: result.payment.provider,
-				reference: result.payment.reference ?? null,
-				clientSecret: data.client_secret ?? null,
-				redirectUrl: data.url ?? null,
-				clientData: data,
-			},
-		}
+		return toCheckoutResult(result)
 	}
 
 	/** Every payment method the engine has switched on, by engine code and name — drivable here or not. */
@@ -326,7 +314,7 @@ export class CheckoutService extends BaseService {
 		// Its order is placed, so the engine would refuse to quote the cart; the total stands.
 		const kept = id ? cartExtras(id) : {}
 		if (!id || !(kept.shippingAddress || kept.pickup) || kept.attempt?.placed) return null
-		const { extras, email, address } = await this.storedCheckout(id)
+		const { extras, email, address, currency } = await this.storedCheckout(id)
 		const code = method.toLowerCase() === 'paypal' ? await this.redirectGateway() : method.toLowerCase()
 		try {
 			const fields = {
@@ -336,6 +324,7 @@ export class CheckoutService extends BaseService {
 				postcode: address?.postal_code || undefined,
 				pickup: extras.pickup ? true : undefined,
 				gift_wrap: extras.giftWrap ? true : undefined,
+				store_credit_minor: extras.storeCredit ? toMinor(extras.storeCredit, currency) : undefined,
 				shipping_rate_id: !extras.pickup && extras.shippingRateId ? Number(extras.shippingRateId) : undefined,
 				method: code || undefined,
 				email: email || undefined,
@@ -404,7 +393,7 @@ export class CheckoutService extends BaseService {
 	}
 
 	/** What checkout and its quote are told about collecting from the shop and the store's questions (D271). */
-	private static choices(extras: ReturnType<typeof cartExtras>) {
+	private static choices(extras: ReturnType<typeof cartExtras>, currency: string) {
 		const answers = Object.fromEntries(
 			Object.entries(extras.answers ?? {})
 				.map(([q, a]) => [q, String(a ?? '').trim()])
@@ -413,6 +402,7 @@ export class CheckoutService extends BaseService {
 		return {
 			...(extras.pickup ? { pickup: true } : {}),
 			...(extras.giftWrap ? { gift_wrap: true } : {}),
+			...(extras.storeCredit ? { store_credit_minor: toMinor(extras.storeCredit, currency) } : {}),
 			...(extras.deliverySlot && !extras.pickup
 				? { delivery_slot: { date: extras.deliverySlot.date, window: extras.deliverySlot.window } }
 				: {}),
@@ -454,7 +444,7 @@ export class CheckoutService extends BaseService {
 			...(name ? { name } : {}),
 			...(address ? { address } : {}),
 			...(!extras.pickup && extras.shippingRateId ? { shipping_rate_id: Number(extras.shippingRateId) } : {}),
-			...CheckoutService.choices(extras),
+			...CheckoutService.choices(extras, currency),
 			...extra,
 		}
 		const serialised = JSON.stringify(body)

@@ -42,6 +42,7 @@ import type {
 	Vendor,
 	FreeShipping,
 	DiscountedLine,
+	CheckoutResult,
 } from './engine'
 import { minorToMajor, toMajor, type Money } from './money'
 import type { CartExtras, StorefrontAddress } from './browser'
@@ -599,6 +600,8 @@ export function toCart(
 		answers: extras.answers ?? null,
 		/** Gift wrapping asked for (D429). Its price is the quote's, not added to this estimate. */
 		giftWrap: extras.giftWrap === true,
+		/** Store credit asked for (D488), in major units; the quote's `storeCredit` is what it pays. Null when none. */
+		storeCredit: extras.storeCredit ?? null,
 		/** The delivery slot chosen (D435), with its label; null when none. */
 		deliverySlot: extras.deliverySlot ? withSlotLabel(extras.deliverySlot) : null,
 		/** The shopper's note for the order (D345), kept on the engine's cart. Empty when none. */
@@ -747,7 +750,31 @@ export function toOrder(o: Order) {
 			balance: toMajor(g.balance),
 			active: g.active,
 		})),
+		/** What store credit paid (D488), beside `total` like `giftCardAmount`; and how much of it went back on a cancel or refund. */
+		storeCreditAmount: toMajor(o.store_credit),
+		storeCreditReturned: toMajor(o.store_credit_returned),
 		coupon: code ? { code } : null,
+		/**
+		 * The coupon this order earned for the buyer's next order (D492), once issued: `percent` or
+		 * `amount` off, at least `minOrder`, until `expiresAt`. `active` is false once the order was
+		 * cancelled. Null when it earned none.
+		 */
+		nextOrderCoupon: o.next_order_coupon
+			? {
+					code: o.next_order_coupon.code,
+					percent: o.next_order_coupon.value_bp ? o.next_order_coupon.value_bp / 100 : null,
+					amount: o.next_order_coupon.amount ? toMajor(o.next_order_coupon.amount) : null,
+					minOrder: o.next_order_coupon.min_order ? toMajor(o.next_order_coupon.min_order) : null,
+					expiresAt: o.next_order_coupon.expires_at,
+					used: !!o.next_order_coupon.used,
+					active: !!o.next_order_coupon.active,
+				}
+			: null,
+		/**
+		 * True when the engine tells Meta about this cash-on-delivery sale once it is delivered (D493):
+		 * the storefront's pixel must then not fire its own Purchase for it.
+		 */
+		metaPurchaseDeferred: o.meta_purchase_deferred === true,
 		/** How the money arrived: for Pay by UPI, the 12-digit reference the shopper entered. */
 		paymentReference: o.payment_reference || null,
 		/**
@@ -977,9 +1004,28 @@ export function toCheckoutQuote(q: CheckoutQuote) {
 		/** What gift wrapping adds (D429); null when not asked for. */
 		giftWrap: q.gift_wrap ? toMajor(q.gift_wrap) : null,
 		giftCard: q.gift_card ? { last4: q.gift_card.last4, amount: toMajor(q.gift_card.amount) } : null,
+		/** What the shopper's store credit pays (D488); null when none is used. */
+		storeCredit: q.store_credit ? toMajor(q.store_credit) : null,
 		total: toMajor(q.total),
 		/** The split, quoted for `cod_partial` alone (D297). */
 		partialCod: toPartialCod(q.partial_cod),
+	}
+}
+
+/** A placed order and what to do to pay for it, as `checkoutService.checkout` answers. */
+export function toCheckoutResult(result: CheckoutResult) {
+	const data = result.payment.client_data ?? {}
+	return {
+		orderNo: result.order.number,
+		order: toOrder(result.order),
+		payment: {
+			kind: result.payment.kind,
+			provider: result.payment.provider,
+			reference: result.payment.reference ?? null,
+			clientSecret: data.client_secret ?? null,
+			redirectUrl: data.url ?? null,
+			clientData: data,
+		},
 	}
 }
 
@@ -1004,6 +1050,16 @@ export function toReplacementRequest(r: ReplacementRequest) {
 		pickupStatus: r.pickup_status || null,
 		/** A return the store has recorded as back with it. Any refund is still the store's to make. */
 		returned: !!r.return_id,
+		/**
+		 * An exchange at another price (D489): `payDifference` is what the shopper pays for a dearer
+		 * choice (with `orderService.payExchangeDifference` while `differenceStatus` is `due`, before
+		 * `differenceDueBy`), `refundDifference` what goes back for a cheaper one. Null at the same price.
+		 */
+		payDifference: r.pay_difference ? toMajor(r.pay_difference) : null,
+		refundDifference: r.refund_difference ? toMajor(r.refund_difference) : null,
+		differenceStatus: r.difference_status || null,
+		differenceDueBy: r.difference_due_by ?? null,
+		itemReceivedAt: r.item_received_at ?? null,
 		createdAt: r.created_at,
 	}
 }

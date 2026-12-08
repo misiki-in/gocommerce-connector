@@ -285,6 +285,8 @@ export type CartExtras = {
 	pickup?: boolean
 	/** Gift-wrap the order (D429): only the ask; the engine adds the store's price. */
 	giftWrap?: boolean
+	/** How much store credit the signed-in shopper asked to use (D488), in major units; the engine takes no more than they hold. */
+	storeCredit?: number
 	/** The delivery day and window chosen (D435), sent with checkout; the engine checks and counts it. */
 	deliverySlot?: { date: string; window: string } | null
 	/** The store's checkout questions, answered: question words to answer (D271). */
