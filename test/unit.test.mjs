@@ -1081,6 +1081,20 @@ test('a configured language is asked for on reads, never on writes', async () =>
 	])
 })
 
+test('the signup popup sends only what it asks, with the tick, and the welcome code comes back (D467)', async () => {
+	let sent
+	const news = new m.NewsletterService(async (url, init) => {
+		sent = { url, body: JSON.parse(init.body) }
+		return Response.json({ data: { subscribed: false, code: 'HELLO10' } })
+	})
+	const res = await news.popup({ phone: ' +919876543210 ' })
+	assert.equal(res.code, 'HELLO10')
+	assert.match(sent.url, /\/x\/newsletter\/popup$/)
+	assert.deepEqual(sent.body, { phone: '+919876543210', consent: false })
+	await news.popup({ email: 'a@example.com', consent: true })
+	assert.deepEqual(sent.body, { email: 'a@example.com', consent: true })
+})
+
 test('a company’s record reaches the storefront without the store’s own notes', async () => {
 	globalThis.window = {
 		location: { origin: 'http://storefront.test' },
@@ -5220,7 +5234,7 @@ test('signing up asks the engine to send the confirmation email, and a refusal n
 			const path = new URL(String(url)).pathname
 			calls.push({ path, auth: new Headers(init.headers).get('authorization') })
 			if (path === '/x/identity/register') {
-				const record = { id: 9, email: 'ada@example.com', name: 'Ada' }
+				const record = { id: 9, email: 'ada@example.com', name: 'Ada', welcome_code: 'WELCOME10K7Q2MX' }
 				return Response.json({ data: { token: 'sess_1', expires_at: '2099-01-01T00:00:00Z', record } }, { status: 201 })
 			}
 			if (path === '/x/identity/me/email-verification') {
@@ -5232,6 +5246,8 @@ test('signing up asks the engine to send the confirmation email, and a refusal n
 		}
 		const me = await new m.UserService(fetch).signup({ email: 'ada@example.com', password: 'pw-long-enough' })
 		assert.equal(me?.email, 'ada@example.com', `signed up (verification answered ${verifyStatus})`)
+		assert.equal(me?.welcomeCode, 'WELCOME10K7Q2MX', 'the new account’s sign-up coupon (D467) reaches the page that signed up')
+		assert.ok(!decodeURIComponent(document.cookie).includes('WELCOME10K7Q2MX'), 'and stays out of the me cookie')
 		const ask = calls.find((c) => c.path === '/x/identity/me/email-verification')
 		assert.ok(ask, 'the confirmation email was asked for')
 		assert.equal(ask.auth, 'Bearer sess_1', 'as the new account')
