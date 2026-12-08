@@ -380,7 +380,7 @@ function googleEngine(plugins, answers, seen) {
 	}
 }
 
-test('a file asked for with the order: nothing while off, the asks and the upload while on (D442)', async () => {
+test('a file asked for with the order: nothing while off, the asks and the upload while on (D444)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
 	const asks = {
@@ -865,7 +865,7 @@ test('reading an order on a gateway with a check asks it while the order is unpa
 		return { seen, read: await svc.getOrder('GC-1') }
 	}
 	const GET = 'GET /api/orders/GC-1'
-	// The files sent with the order (D442), read whether it is paid or not.
+	// The files sent with the order (D444), read whether it is paid or not.
 	const FILES = 'GET /x/order-files/orders/GC-1'
 	try {
 		let r = await run('paystack', 'pending', 'paid')

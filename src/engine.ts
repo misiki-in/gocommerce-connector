@@ -229,7 +229,7 @@ export type SellerRatingPage = {
 	summary: { vendor_id: number; count: number; average: number }
 }
 
-/** A file a shopper sent with an order, without its bytes (ext/order-files, D442). */
+/** A file a shopper sent with an order, without its bytes (ext/order-files, D444). */
 export type OrderFileRecord = {
 	id: number
 	line_id?: number
@@ -242,7 +242,7 @@ export type OrderFileRecord = {
 	created_at: string
 }
 
-/** What a store asks shoppers to upload (ext/order-files, D442). */
+/** What a store asks shoppers to upload (ext/order-files, D444). */
 export type OrderFileAsksResponse = {
 	order: { label: string; required: boolean } | null
 	products: { product_id: number; label: string; required: boolean; accept: 'images_pdf' | 'images' | 'pdf' }[]

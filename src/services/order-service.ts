@@ -112,7 +112,7 @@ export class OrderService extends BaseService {
 	}
 
 	/**
-	 * The files the shopper sent with the order (ext/order-files, D442), each with a link that opens
+	 * The files the shopper sent with the order (ext/order-files, D444), each with a link that opens
 	 * it and one that saves it, or null from a store without the module. The links carry the order's
 	 * key, as the invoice link does: they are for this shopper's own page, never for sharing.
 	 */
