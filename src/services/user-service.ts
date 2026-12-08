@@ -1,6 +1,7 @@
-import type { AuthResponse, Customer, Order } from '../engine'
+import type { AuthResponse, Customer, Order, StoreCreditAccount } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toUser } from '../map'
+import { toMajor } from '../money'
 import { endSession, forgetCartId, placedOrder, startSession, updateMe } from '../browser'
 import { StoreFacts } from './facts'
 import { BaseService } from './base.service'
@@ -159,6 +160,34 @@ export class UserService extends BaseService {
 			body: { number: String(number), token: proof },
 		})
 		return toOrder(order)
+	}
+
+	/**
+	 * The signed-in shopper's store credit (D488): the balance and its history, newest first. Credit
+	 * is kept against a confirmed email; an unconfirmed account reads a zero balance. `on` is false
+	 * while the store has store credit off. Spend it at checkout with `cartService.updateCart2({ storeCredit })`.
+	 */
+	async storeCredit() {
+		let r: StoreCreditAccount
+		try {
+			r = await this.account<StoreCreditAccount>('/x/identity/me/store-credit', { auth: true })
+		} catch (err) {
+			if (err instanceof GoCommerceError && err.status === 404) return { on: false, balance: 0, currency: '', entries: [] }
+			throw err
+		}
+		return {
+			on: true,
+			balance: toMajor(r.balance),
+			currency: r.balance?.currency ?? '',
+			entries: (r.entries ?? []).map((e) => ({
+				id: String(e.id),
+				kind: e.kind,
+				amount: toMajor(e.amount),
+				reason: e.reason,
+				orderNo: e.order_number || null,
+				createdAt: e.created_at,
+			})),
+		}
 	}
 
 	async deleteUser(): Promise<never> {
