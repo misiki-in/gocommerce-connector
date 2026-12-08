@@ -1,6 +1,6 @@
 import type { Cart, CheckoutQuote, CheckoutResult, DeliverySlotOffer } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
-import { toCheckoutQuote, toEngineAddress, toOrder, withSlotLabel } from '../map'
+import { pinQuery, toCheckoutQuote, toEngineAddress, toOrder, withSlotLabel } from '../map'
 import { minorToMajor, toMinor } from '../money'
 import {
 	cartExtras,
@@ -57,7 +57,7 @@ export class CheckoutService extends BaseService {
 		const quote = await this.data<{
 			rates: { rate_id: number; name: string; price: { amount_minor: number; currency: string } }[] | null
 			currency: string
-		}>('/api/checkout/rates', { query: { cart: id, country, state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined } })
+		}>('/api/checkout/rates', { query: { cart: id, country, state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined, ...pinQuery(ship) } })
 		return {
 			data: (quote.rates ?? []).map((r) => ({
 				id: String(r.rate_id),

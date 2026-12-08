@@ -4992,6 +4992,12 @@ test('a kept delivery choice is priced again from the engine each time the bag i
 	}
 })
 
+test('delivery options carry the shared pin, so local delivery priced by distance can be offered', () => {
+	assert.deepEqual(m.pinQuery({ lat: 20.2961, lng: 85.8245 }), { lat: 20.2961, lng: 85.8245 })
+	assert.deepEqual(m.pinQuery({ lat: 20.2961 }), {})
+	assert.deepEqual(m.pinQuery(null), {})
+})
+
 test('delivery options are asked for with the address PIN code, so a zone limited to PIN codes matches', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
 	const store = {
