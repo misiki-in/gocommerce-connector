@@ -286,6 +286,8 @@ export class StoreService extends BaseService {
 				// Features this connector serves from a module: on exactly when the
 				// module is installed and switched on, whatever the static record says.
 				isWishlist: { ...basePlugins.isWishlist, ...flag(plugins.has('wishlist')) },
+				// Refer a friend (D468): the account menu offers the shopper's code page while it is on.
+				referrals: flag(plugins.has('referrals')),
 				// The corner button and the contact page's WhatsApp card read the number from
 				// here; the engine's plugin holds it, in international digits.
 				whatsappChatButton: {
