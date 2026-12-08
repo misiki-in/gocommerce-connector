@@ -13,9 +13,12 @@ on:
     paths: [package.json]
   workflow_dispatch:
 
-# One publish at a time, in merge order: several quick merges otherwise run
-# side by side and can race on the registry (8 Dec 2026). Queued runs wait;
-# none is cancelled, so every version is published.
+# One publish at a time: several quick merges otherwise run side by side and
+# can race on the registry (8 Dec 2026). A running publish is never cancelled,
+# but GitHub keeps only one pending run per group: a newer one replaces it, so
+# a version merged in between can be skipped. Wait for each Publish to finish
+# before merging the next version; re-run a skipped one, or dispatch it on
+# that commit.
 concurrency:
   group: npm-publish
   cancel-in-progress: false
