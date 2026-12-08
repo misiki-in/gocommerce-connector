@@ -3862,6 +3862,71 @@ test('gift wrapping is asked for on the quote and the order, and its charge come
 	assert.equal(m.toCart(cart, {}).giftWrap, false)
 })
 
+test('delivery slots are offered for the PIN code on the cart, and the one chosen goes with checkout (D435)', async () => {
+	const slot = { date: '2026-12-08', window: '09:00-12:00' }
+	quoteBrowser({
+		deliverySlot: slot,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'MH', zip: '411001', address1: '1 MG Road', city: 'Pune' },
+	})
+	const asked = []
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/checkout/delivery-slots') {
+			asked.push(u.searchParams.get('postcode'))
+			return Response.json({ data: { required: true, slots: [slot] } })
+		}
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/cod') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', total: inr(25000), delivery_slot: slot, address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const offer = await svc.getDeliverySlots()
+		assert.deepEqual(asked, ['411001'])
+		assert.deepEqual(offer, { required: true, slots: [{ ...slot, label: 'Tue 8 Dec, 09:00–12:00' }] })
+		await svc.checkoutCOD({ cartId: 'cart_q' })
+		assert.deepEqual(placed[0].delivery_slot, slot)
+	} finally {
+		leaveBrowser()
+	}
+	const order = { id: 1, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: inr(25000), shipping: inr(0), discount: inr(0), tax: inr(0), tax_inclusive: true, total: inr(25000), refunded: inr(0), address: {}, lines: [], created_at: '', updated_at: '' }
+	assert.equal(m.toOrder(order).deliverySlot, null)
+	assert.equal(m.toOrder({ ...order, delivery_slot: slot }).deliverySlot.label, 'Tue 8 Dec, 09:00–12:00')
+	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
+	assert.equal(m.toCart(cart, {}).deliverySlot, null)
+	assert.equal(m.toCart(cart, { deliverySlot: slot }).deliverySlot.window, '09:00-12:00')
+})
+
+test('an Order on WhatsApp order, as the /order page places it, carries the delivery slot too (D435)', async () => {
+	const slot = { date: '2026-12-08', window: '09:00-12:00' }
+	quoteBrowser({
+		deliverySlot: slot,
+		shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com', country: 'IN', state: 'KA', zip: '560001', address1: '1 MG Road', city: 'Bengaluru' },
+	})
+	const placed = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/whatsapp') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 2, number: 'GC-6', status: 'confirmed', payment_status: 'pending', payment_provider: 'whatsapp', currency: 'INR', total: inr(25000), delivery_slot: slot, address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'whatsapp', client_data: { whatsapp_url: 'https://wa.me/1' } } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const res = await svc.checkout('whatsapp', { cartId: 'cart_q' })
+		assert.deepEqual(placed[0].delivery_slot, slot)
+		assert.equal(res.order.deliverySlot.label, 'Tue 8 Dec, 09:00–12:00')
+	} finally {
+		leaveBrowser()
+	}
+})
+
 test('gift wrapping by item: a line keeps how many to wrap, the order line says how many were, and the store says which way it wraps (D433)', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	const sent = []
@@ -5421,4 +5486,14 @@ test('the shop’s "What’s New" asks the engine for the newest by name; its ow
 	const usual = asked.find((u) => u.pathname === '/api/products')
 	assert.ok(usual, 'the listing was asked')
 	assert.equal(usual.searchParams.get('sort'), null, 'the store’s own order, whatever it chose')
+})
+
+test('a minimum order quantity crosses on the product and the basket line, 1 when there is none (D436)', () => {
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 5 } })).minQuantity, 5)
+	assert.equal(m.toProduct(product()).minQuantity, 1)
+	assert.equal(m.toProduct(product({ metadata: { min_quantity: 'ten' } })).minQuantity, 1)
+	const line = { id: 9, variant_id: 3, product_id: 2, sku: 'RAGI', title: 'Ragi', quantity: 5, unit_price: inr(100), total: inr(500), current_price: inr(100), in_stock: true, price_changed: false }
+	const cart = (l) => m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [l], created_at: '', updated_at: '' }, {})
+	assert.equal(cart({ ...line, min_quantity: 5 }).lineItems[0].minQuantity, 5)
+	assert.equal(cart(line).lineItems[0].minQuantity, 1)
 })
