@@ -5661,3 +5661,73 @@ test('a minimum order quantity crosses on the product and the basket line, 1 whe
 	assert.equal(cart({ ...line, min_quantity: 5 }).lineItems[0].minQuantity, 5)
 	assert.equal(cart(line).lineItems[0].minQuantity, 1)
 })
+
+test('order again and quick order post to the bag and map what would not go in (D484)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const posts = []
+		let gone = false
+		const svc = new m.CartService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (init?.method === 'POST') posts.push([path, init.body && JSON.parse(init.body)])
+			if (path === '/api/carts') return Response.json({ data: { id: 'cart2', status: 'open', currency: 'INR', line_items: [] } })
+			if (gone && path.startsWith('/api/carts/cart1/'))
+				return Response.json({ error: { code: 'cart_checked_out', message: 'this cart has already been checked out' } }, { status: 409 })
+			if (path.endsWith('/reorder') || path.endsWith('/line-items/bulk')) {
+				const id = path.split('/')[3]
+				return Response.json({ data: {
+					cart: { id, status: 'open', currency: 'INR', item_count: 2, subtotal: money(9800, 'INR'), line_items: [cartLine({ quantity: 2 })] },
+					rejected: [
+						{ sku: 'MUG', variant_id: 3, quantity: 4, reason: 'insufficient_stock', message: 'only 1 left in stock' },
+						{ sku: 'NOPE', variant_id: null, quantity: 1, reason: 'not_found', message: 'no variant has SKU NOPE' },
+					],
+				} })
+			}
+			return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+		})
+
+		const again = await svc.reorder({ orderNumber: ' 1042 ', token: 'tok_1' })
+		assert.deepEqual(posts, [['/api/carts/cart1/reorder', { order_number: '1042', token: 'tok_1' }]])
+		assert.equal(again.cart.lineItems[0].qty, 2)
+		assert.deepEqual(again.rejected, [
+			{ sku: 'MUG', variantId: '3', quantity: 4, reason: 'insufficient_stock', message: 'only 1 left in stock' },
+			{ sku: 'NOPE', variantId: null, quantity: 1, reason: 'not_found', message: 'no variant has SKU NOPE' },
+		])
+
+		posts.length = 0
+		await svc.addLines({ lines: [{ sku: ' MUG ', quantity: '4' }, { variantId: '11', quantity: 2 }] })
+		assert.deepEqual(posts, [['/api/carts/cart1/line-items/bulk', { lines: [{ sku: 'MUG', quantity: 4 }, { variant_id: 11, quantity: 2 }] }]])
+
+		// A checked-out bag: a new one is opened and the lines go there.
+		posts.length = 0
+		gone = true
+		const fresh = await svc.addLines({ lines: [{ sku: 'MUG', quantity: 1 }] })
+		assert.deepEqual(posts.map((p) => p[0]), ['/api/carts/cart1/line-items/bulk', '/api/carts', '/api/carts/cart2/line-items/bulk'])
+		assert.equal(fresh.cart.id, 'cart2')
+	})
+})
+
+test('order again without a token, and with none to be found, asks the shopper to open the order (D484)', async () => {
+	await withCart(async () => {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+		const svc = new m.CartService(async () => Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 }))
+		await assert.rejects(svc.reorder({ orderNumber: '1042' }), (err) => err.status === 404 && /Open this order again/.test(err.message))
+	})
+})
+
+test('the store record says when order again and quick order are on (D484)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'quick-order', title: 'Order again and quick order', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.quickOrder, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.quickOrder, { active: false })
+})
