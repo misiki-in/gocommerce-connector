@@ -261,6 +261,8 @@ export class CartService extends BaseService {
 		pickup?: boolean
 		/** Gift-wrap the order (D429), while the store offers it; the engine prices it. */
 		giftWrap?: boolean
+		/** The delivery day and window chosen from checkout.getDeliverySlots (D435); null clears it. */
+		deliverySlot?: { date: string; window: string } | null
 		/** Answers to the store's checkout questions, by the question's words (D271). */
 		answers?: Record<string, string> | null
 		/**
@@ -286,6 +288,7 @@ export class CartService extends BaseService {
 			}
 		}
 		if (args.giftWrap !== undefined) patch.giftWrap = args.giftWrap || undefined
+		if (args.deliverySlot !== undefined) patch.deliverySlot = args.deliverySlot || undefined
 		if (args.answers !== undefined) patch.answers = args.answers
 		if (args.phone !== undefined) patch.phone = args.phone || undefined
 		if (args.shippingAddress !== undefined) {

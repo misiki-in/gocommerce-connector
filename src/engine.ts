@@ -162,6 +162,8 @@ export type CartLine = {
 	ships_from?: string
 	/** How many of the line the shopper asked to be gift-wrapped (D433). */
 	gift_wrap_qty?: number
+	/** The product's minimum order quantity, counted across its variants (D436); absent when it has none. */
+	min_quantity?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
@@ -343,6 +345,8 @@ export type Order = {
 	payment_fee?: Money
 	/** What gift wrapping added (D429). Absent when not asked for; zero when the store wraps free. */
 	gift_wrap?: Money
+	/** The delivery day and window the shopper chose (D435). Absent when none. */
+	delivery_slot?: DeliverySlot
 	tax: Money
 	tax_inclusive: boolean
 	total: Money
@@ -755,3 +759,9 @@ export type DeliveryCheck = {
 	min_days?: number
 	max_days?: number
 }
+
+/** A delivery day and time window (D435): `date` is the store's calendar day, `window` its hours, "09:00-12:00". */
+export type DeliverySlot = { date: string; window: string }
+
+/** GET /api/checkout/delivery-slots (D435). `required` with no slots is every window full or closed. */
+export type DeliverySlotOffer = { required: boolean; slots: DeliverySlot[] }

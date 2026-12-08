@@ -99,6 +99,12 @@ function highlightsOf(p: Product): string[] {
 	return raw.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean)
 }
 
+/** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
+function minQuantityOf(raw: unknown): number {
+	const n = Number(raw)
+	return Number.isInteger(n) && n > 1 ? n : 1
+}
+
 function freeGiftOf(p: Product): string | null {
 	const raw = p.metadata?.free_gift
 	return typeof raw === 'string' && raw.trim() ? raw.trim() : null
@@ -223,6 +229,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		// What the buy box says beside the price (D134): plain text, drawn as text.
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
+		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
@@ -492,6 +500,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		shipsFrom: l.ships_from || null,
 		/** How many of the line the shopper asked to be gift-wrapped, 0 for none (D433). */
 		giftWrapQty: l.gift_wrap_qty ?? 0,
+		/** The product's minimum across all its lines (D436); 1 is no minimum. */
+		minQuantity: minQuantityOf(l.min_quantity),
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,
@@ -554,6 +564,8 @@ export function toCart(
 		answers: extras.answers ?? null,
 		/** Gift wrapping asked for (D429). Its price is the quote's, not added to this estimate. */
 		giftWrap: extras.giftWrap === true,
+		/** The delivery slot chosen (D435), with its label; null when none. */
+		deliverySlot: extras.deliverySlot ? withSlotLabel(extras.deliverySlot) : null,
 		/** The shopper's note for the order (D345), kept on the engine's cart. Empty when none. */
 		note: c.note ?? '',
 		tax: 0,
@@ -685,6 +697,8 @@ export function toOrder(o: Order) {
 		codCharges: toMajor(o.payment_fee),
 		/** What gift wrapping added (D429); null when not asked for, 0 when the store wraps free. */
 		giftWrap: o.gift_wrap ? toMajor(o.gift_wrap) : null,
+		/** The delivery day and window the shopper chose (D435), with its label; null when none. */
+		deliverySlot: o.delivery_slot ? withSlotLabel(o.delivery_slot) : null,
 		/** What gift cards paid (D250); `total` is what the payment method took, so the order came to the two together. */
 		giftCardAmount: toMajor(o.gift_card),
 		/** Gift cards this order bought, with their codes for the buyer. */
@@ -951,4 +965,18 @@ export function toFreeShipping(f: FreeShipping) {
 		remaining: f.remaining ? toMajor(f.remaining) : null,
 		subtotal: toMajor(f.subtotal),
 	}
+}
+
+/**
+ * A delivery slot (D435) with the words the engine writes for it: "Tue 8 Dec, 09:00–12:00". Built from
+ * the date's parts, since `new Date('2026-12-08')` is midnight UTC and the 7th west of Greenwich.
+ */
+export function withSlotLabel(slot: { date: string; window: string }) {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(slot.date)
+	const window = slot.window.replace('-', '–')
+	if (!m) return { date: slot.date, window: slot.window, label: `${slot.date}, ${window}` }
+	const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+		.format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+		.replace(',', '')
+	return { date: slot.date, window: slot.window, label: `${day}, ${window}` }
 }
