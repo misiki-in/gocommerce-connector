@@ -446,7 +446,7 @@ export class B2bService extends BaseService {
 		productId?: number | string
 		variantId?: number | string
 		source?: string
-		/** The Turnstile widget's answer, while the store has its robot check on (D441). */
+		/** The Turnstile widget's answer, while the store has its robot check on (D445). */
 		turnstileToken?: string
 	}) {
 		return this.data<{ accepted: boolean }>('/x/b2b/leads', {

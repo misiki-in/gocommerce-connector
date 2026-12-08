@@ -2845,7 +2845,7 @@ test('a store whose customers must sign in to shop says so, and takes no guest c
 	assert.deepEqual([off.signInToShop, off.isGuestCheckout], [{ active: false }, { active: true }], 'the static record cannot switch it on')
 })
 
-test('the robot check reaches the storefront with its site key only while it is on (D441)', async () => {
+test('the robot check reaches the storefront with its site key only while it is on (D445)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
