@@ -2845,6 +2845,23 @@ test('a store whose customers must sign in to shop says so, and takes no guest c
 	assert.deepEqual([off.signInToShop, off.isGuestCheckout], [{ active: false }, { active: true }], 'the static record cannot switch it on')
 })
 
+test('the robot check reaches the storefront with its site key only while it is on (D441)', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'turnstile', title: 'Robot check on forms', settings: { site_key: '1x00000000000000000000AA' } }]
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.turnstile, { active: true, siteKey: '1x00000000000000000000AA' })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.turnstile, { active: false, siteKey: '' })
+})
+
 test('the contact form sends the honeypot, so the engine is the one that drops a bot', async () => {
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	const sent = []
@@ -2854,9 +2871,11 @@ test('the contact form sends the honeypot, so the engine is the one that drops a
 	})
 	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello', subject: 'An order', website: 'http://spam.example' })
 	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello' })
+	await svc.submitContactUsForm({ name: 'Asha', email: 'asha@example.com', message: 'Hello', turnstileToken: 'tok' })
 	assert.deepEqual(sent, [
 		'/x/contact/messages {"name":"Asha","email":"asha@example.com","subject":"An order","body":"Hello","website":"http://spam.example"}',
 		'/x/contact/messages {"name":"Asha","email":"asha@example.com","body":"Hello"}',
+		'/x/contact/messages {"name":"Asha","email":"asha@example.com","body":"Hello","turnstile_token":"tok"}',
 	])
 })
 

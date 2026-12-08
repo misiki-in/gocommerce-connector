@@ -446,6 +446,8 @@ export class B2bService extends BaseService {
 		productId?: number | string
 		variantId?: number | string
 		source?: string
+		/** The Turnstile widget's answer, while the store has its robot check on (D441). */
+		turnstileToken?: string
 	}) {
 		return this.data<{ accepted: boolean }>('/x/b2b/leads', {
 			method: 'POST',
@@ -460,6 +462,7 @@ export class B2bService extends BaseService {
 				...(lead.productId ? { product_id: Number(lead.productId) } : {}),
 				...(lead.variantId ? { variant_id: Number(lead.variantId) } : {}),
 				...(lead.source ? { source: lead.source } : {}),
+				...(lead.turnstileToken ? { turnstile_token: lead.turnstileToken } : {}),
 			},
 		})
 	}

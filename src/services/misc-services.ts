@@ -29,6 +29,7 @@ export class ContactService extends BaseService {
 		message,
 		subject,
 		website,
+		turnstileToken,
 	}: {
 		name: string
 		email: string
@@ -37,6 +38,8 @@ export class ContactService extends BaseService {
 		subject?: string
 		/** The form's hidden honeypot, passed on so the engine drops what a bot filled in. */
 		website?: string
+		/** The Turnstile widget's answer, while the store has its robot check on (D441). */
+		turnstileToken?: string
 	}) {
 		return this.data<{ status: string }>('/x/contact/messages', {
 			method: 'POST',
@@ -47,6 +50,7 @@ export class ContactService extends BaseService {
 				...(subject ? { subject: String(subject) } : {}),
 				body: String(message ?? ''),
 				...(website ? { website: String(website) } : {}),
+				...(turnstileToken ? { turnstile_token: String(turnstileToken) } : {}),
 			},
 		})
 	}
@@ -59,14 +63,16 @@ export class EnquiryService extends ContactService {
 		phone,
 		message,
 		productId,
+		turnstileToken,
 	}: {
 		name: string
 		email: string
 		phone?: string
 		message: string
 		productId?: string
+		turnstileToken?: string
 	}) {
-		if (!productId) return this.submitContactUsForm({ name, email, phone, subject: 'Enquiry', message })
+		if (!productId) return this.submitContactUsForm({ name, email, phone, subject: 'Enquiry', message, turnstileToken })
 		// Its own route, so the inbox marks it an enquiry and names the product.
 		return this.data<{ status: string }>('/x/contact/enquiries', {
 			method: 'POST',
@@ -76,6 +82,7 @@ export class EnquiryService extends ContactService {
 				email: String(email ?? ''),
 				...(phone ? { phone: String(phone) } : {}),
 				body: String(message ?? ''),
+				...(turnstileToken ? { turnstile_token: String(turnstileToken) } : {}),
 			},
 		})
 	}
