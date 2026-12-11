@@ -2657,6 +2657,16 @@ test('named sections cross as title and text, half-filled rows left out', () => 
 	assert.deepEqual(m.toProduct(product()).sections, [])
 })
 
+test('manufacturing and expiry months cross as 08/2026, and blank or bad as null (D542)', () => {
+	const p = m.toProduct(product({ metadata: { manufactured: '2026-08', expires: ' 2028-01 ' } }))
+	assert.equal(p.manufactured, '08/2026')
+	assert.equal(p.expires, '01/2028')
+	const bad = m.toProduct(product({ metadata: { manufactured: '2026-13', expires: 202608 } }))
+	assert.equal(bad.manufactured, null)
+	assert.equal(bad.expires, null)
+	assert.equal(m.toProduct(product()).expires, null)
+})
+
 test('the size chart crosses padded, and anything else is no chart (D329)', () => {
 	const p = m.toProduct(product({ size_chart: { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: ' M ', values: ['102'] }, { size: '', values: ['1', '2'] }] } }))
 	assert.deepEqual(p.sizeChart, { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'M', values: ['102', ''] }] })
