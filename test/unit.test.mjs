@@ -3113,7 +3113,7 @@ test('each ad and analytics tag reaches the storefront with its ID only while it
 	}
 })
 
-test('Umami and Plausible reach the storefront only while the engine has them set, and header scripts never do', async () => {
+test('Umami, Plausible and header scripts reach the storefront only while the engine has them set', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
 	// The static record switching them on must not decide: it is every store's.
@@ -3125,7 +3125,7 @@ test('Umami and Plausible reach the storefront only while the engine has them se
 	let plugins = [
 		{ key: 'umami', title: 'Umami', settings: { script_url: ' https://stats.example.com/script.js ', website_id: '94db1cb1-74f4-4a40-ad6c-962362670409' } },
 		{ key: 'plausible', title: 'Plausible', settings: { domain: 'shop.example.com', script_url: '' } },
-		{ key: 'header-scripts', title: 'Header scripts', settings: { html: '<meta name="google-site-verification" content="abc">' } },
+		{ key: 'header-scripts', title: 'Header scripts', settings: { html: ' <meta name="google-site-verification" content="abc"> ', thank_you_html: '<script>t("{{order_number}}")</script>' } },
 	]
 	const svc = new m.StoreService(async (url) => {
 		const path = new URL(String(url)).pathname
@@ -3136,8 +3136,12 @@ test('Umami and Plausible reach the storefront only while the engine has them se
 	const on = (await svc.getStoreByIdOrDomain()).plugins
 	assert.deepEqual(on.umami, { active: true, scriptUrl: 'https://stats.example.com/script.js', websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' })
 	assert.deepEqual(on.plausible, { active: true, domain: 'shop.example.com', scriptUrl: 'https://plausible.io/js/script.js' })
-	// Held off until the owner decides: a store's own JavaScript on a shared deployment.
-	assert.deepEqual(on.headerScripts, { active: false })
+	// The engine's, not the static record's.
+	assert.deepEqual(on.headerScripts, {
+		active: true,
+		html: '<meta name="google-site-verification" content="abc">',
+		thankYouHtml: '<script>t("{{order_number}}")</script>',
+	})
 
 	// A field it needs left empty is off, with nothing for a storefront to load.
 	m.clearStoreCache()
