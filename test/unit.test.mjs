@@ -6218,3 +6218,25 @@ test('an order carries its proof of delivery: the code while it is on its way, a
 	m.BaseService.setCredentials({ apiUrl: undefined })
 	assert.equal(m.toOrder(cashfreeOrder).deliveryProof, null)
 })
+
+// The hello bar and news ticker reach the storefront on their own, with the store's words made
+// safe for the {@html} slots they are drawn in.
+test('helloBarOf: the message, linked and coloured, never markup of its own', () => {
+	assert.deepEqual(m.helloBarOf(undefined), { active: false })
+	assert.deepEqual(m.helloBarOf({ settings: { message: '  ' } }), { active: false })
+	assert.deepEqual(m.helloBarOf({ settings: { message: 'Free delivery over ₹499', link: '/products', background: '#7c3aed' } }), {
+		active: true,
+		content: '<a href="/products">Free delivery over ₹499</a>',
+		background: '#7c3aed',
+	})
+	const bad = m.helloBarOf({ settings: { message: '<img src=x onerror=alert(1)>', link: 'javascript:alert(1)', background: 'red;x' } })
+	assert.equal(bad.content, '&lt;img src=x onerror=alert(1)&gt;')
+	assert.equal(bad.background, null)
+})
+
+test('newsTickerOf: one notice per line, escaped', () => {
+	assert.deepEqual(m.newsTickerOf(undefined), { active: false, items: [] })
+	const t = m.newsTickerOf({ settings: { items: 'Sale today\r\n\n  New stock <b>in</b>  \n' } })
+	assert.deepEqual(t.items, ['Sale today', 'New stock <b>in</b>'])
+	assert.equal(t.html, 'Sale today · New stock &lt;b&gt;in&lt;/b&gt;')
+})
