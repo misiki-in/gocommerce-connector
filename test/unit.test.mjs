@@ -2651,6 +2651,12 @@ test('highlights, the free gift note and the sold count cross as the engine keep
 	assert.equal(bare.soldAtLeast, null, 'no count is no count, never zero')
 })
 
+test('named sections cross as title and text, half-filled rows left out', () => {
+	const p = m.toProduct(product({ metadata: { sections: [{ title: ' Ingredients ', text: 'Neem\nAloe ' }, { title: 'Care', text: '' }, 'x', { title: 'How to use', text: 'Daily' }] } }))
+	assert.deepEqual(p.sections, [{ title: 'Ingredients', text: 'Neem\nAloe' }, { title: 'How to use', text: 'Daily' }])
+	assert.deepEqual(m.toProduct(product()).sections, [])
+})
+
 test('the size chart crosses padded, and anything else is no chart (D329)', () => {
 	const p = m.toProduct(product({ size_chart: { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: ' M ', values: ['102'] }, { size: '', values: ['1', '2'] }] } }))
 	assert.deepEqual(p.sizeChart, { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'M', values: ['102', ''] }] })
