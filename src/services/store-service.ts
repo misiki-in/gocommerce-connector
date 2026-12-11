@@ -6,6 +6,7 @@ import { toMinor } from '../money'
 import { readStaticStore } from '../static-store'
 import { BaseService, mediaUrl } from './base.service'
 import { StoreFacts } from './facts'
+import { helloBarOf, newsTickerOf } from '../map'
 import { MenuService } from './menu-service'
 import { NewsletterService } from './newsletter-service'
 
@@ -244,6 +245,10 @@ export class StoreService extends BaseService {
 					...flag(plugins.has('enquiry-mode')),
 					buttonText: plugins.get('enquiry-mode')?.settings?.button,
 				},
+				// The hello bar and news ticker the store switched on in Themes › Storefront extras. They
+				// were never passed on, so a store saw neither unless its theme's announcement line was on.
+				hellobar: helloBarOf(plugins.get('hello-bar')),
+				newsTicker: newsTickerOf(plugins.get('news-ticker')),
 				// D328: checkout on one page instead of address then payment. Per store, so the
 				// engine decides and a shared static record cannot switch it on for everyone.
 				onePageCheckout: flag(plugins.has('one-page-checkout')),

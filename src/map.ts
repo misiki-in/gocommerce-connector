@@ -1153,3 +1153,46 @@ export function withSlotLabel(slot: { date: string; window: string }) {
 		.replace(',', '')
 	return { date: slot.date, window: slot.window, label: `${day}, ${window}` }
 }
+
+const escapeHtml = (s: string) =>
+	s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
+
+/** An https link or a path on the store; anything else (javascript:, protocol-relative) is dropped. */
+const safeLink = (u: unknown) => {
+	const s = String(u ?? '').trim()
+	return (/^https?:\/\//i.test(s) || (s.startsWith('/') && !s.startsWith('//'))) ? s : ''
+}
+
+type PluginSettings = { settings?: Record<string, unknown> | null } | undefined
+
+/**
+ * The hello bar the store switched on (Themes › Storefront extras), for the storefront's
+ * `plugins.hellobar`: its message as safe HTML, linked when it has a link, and its colour. A store's
+ * words never carry markup of their own, since the storefront draws this with {@html}. Off without a
+ * message.
+ */
+export function helloBarOf(p: PluginSettings) {
+	const message = String(p?.settings?.message ?? '').trim()
+	if (!p || !message) return { active: false as const }
+	const link = safeLink(p.settings?.link)
+	const text = escapeHtml(message)
+	const background = String(p.settings?.background ?? '').trim()
+	return {
+		active: true as const,
+		content: link ? `<a href="${escapeHtml(link)}">${text}</a>` : text,
+		background: /^#[0-9a-f]{3,8}$/i.test(background) ? background : null,
+	}
+}
+
+/**
+ * The news ticker the store switched on, for `plugins.newsTicker`: its notices, one per line in the
+ * panel, as plain items and as safe HTML. Off without a notice.
+ */
+export function newsTickerOf(p: PluginSettings) {
+	const items = String(p?.settings?.items ?? '')
+		.split(/\r?\n/)
+		.map((s) => s.trim())
+		.filter(Boolean)
+	if (!p || !items.length) return { active: false as const, items: [] as string[] }
+	return { active: true as const, items, html: items.map(escapeHtml).join(' · ') }
+}
