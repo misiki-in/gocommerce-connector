@@ -105,6 +105,19 @@ function highlightsOf(p: Product): string[] {
 	return raw.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean)
 }
 
+/**
+ * A product's named sections (GoCommerce D534): Ingredients, How to use, each
+ * a title and plain text, drawn under the buy box as text, never as markup.
+ * A row missing either half is left out.
+ */
+function sectionsOf(p: Product): { title: string; text: string }[] {
+	const raw = p.metadata?.sections
+	if (!Array.isArray(raw)) return []
+	return raw
+		.map((s: any) => ({ title: typeof s?.title === 'string' ? s.title.trim() : '', text: typeof s?.text === 'string' ? s.text.trim() : '' }))
+		.filter((s) => s.title && s.text)
+}
+
 /** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
 function minQuantityOf(raw: unknown): number {
 	const n = Number(raw)
@@ -252,6 +265,7 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		// What the buy box says beside the price (D134): plain text, drawn as text.
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
+		sections: sectionsOf(p),
 		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
