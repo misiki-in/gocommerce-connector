@@ -725,6 +725,14 @@ export type StoreProfile = {
 	 * engine before it. The picture is a media path or an https link.
 	 */
 	home_seo?: { title?: string; description?: string; image?: string }
+	/**
+	 * The one address the store is indexed at (D535), https://host with no
+	 * trailing slash: its primary domain, else its shopnx.in address. Empty or
+	 * absent on an engine before it.
+	 */
+	storefront_url?: string
+	/** True while the store has no product on sale (D535): keep it out of search. */
+	noindex?: boolean
 }
 
 /** When the shop is open on one day: `day` is mon…sun, the times 24-hour HH:MM. */

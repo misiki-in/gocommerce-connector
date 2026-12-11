@@ -2803,6 +2803,30 @@ test("whether prices include tax is the store's own answer, and unknown on an en
 	assert.equal(await includesTax({}), undefined, 'not the static record’s false: that would be every store’s')
 })
 
+test('the store says which address search engines should index, and whether to index it at all (D535)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop' }))
+	let profile
+	const svc = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/store') return Response.json({ data: profile })
+		return Response.json({ data: [] })
+	})
+	const read = async (answer) => {
+		m.clearStoreCache()
+		profile = { name: '', email: '', phone: '', ...answer }
+		return svc.getStoreByIdOrDomain()
+	}
+	const own = await read({ storefront_url: 'https://shop.example.com', noindex: false })
+	assert.equal(own.storefrontUrl, 'https://shop.example.com')
+	assert.equal(own.noindex, false)
+	const empty = await read({ storefront_url: '', noindex: true })
+	assert.equal(empty.storefrontUrl, undefined, 'no address: the storefront keeps the one it was opened at')
+	assert.equal(empty.noindex, true)
+	assert.equal((await read({})).noindex, false, 'an older engine says nothing, and the store stays indexable')
+})
+
 test('a contact page gets the address, map, hours and WhatsApp number the store published, and nothing it did not', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
