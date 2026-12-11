@@ -118,6 +118,15 @@ function sectionsOf(p: Product): { title: string; text: string }[] {
 		.filter((s) => s.title && s.text)
 }
 
+/**
+ * A manufacturing or expiry month (GoCommerce D542), stored as "YYYY-MM" and
+ * shown as a label prints it, "08/2026". Anything else is null: nothing shown.
+ */
+function monthOf(raw: unknown): string | null {
+	const m = typeof raw === 'string' ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(raw.trim()) : null
+	return m ? `${m[2]}/${m[1]}` : null
+}
+
 /** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
 function minQuantityOf(raw: unknown): number {
 	const n = Number(raw)
@@ -266,6 +275,9 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
 		sections: sectionsOf(p),
+		// "08/2026", or null when the store left it blank (D542).
+		manufactured: monthOf(p.metadata?.manufactured),
+		expires: monthOf(p.metadata?.expires),
 		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
