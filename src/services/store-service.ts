@@ -597,12 +597,14 @@ function siteTags(plugins: Map<string, { settings?: Record<string, unknown> }>) 
 		domain: field('plausible', 'domain'),
 		scriptUrl: field('plausible', 'script_url') || 'https://plausible.io/js/script.js',
 	}
+	const scripts = { html: field('header-scripts', 'html'), thankYouHtml: field('header-scripts', 'thank_you_html') }
 	return {
 		umami: plugins.has('umami') && umami.scriptUrl && umami.websiteId ? { active: true, ...umami } : { active: false },
 		plausible: plugins.has('plausible') && plausible.domain ? { active: true, ...plausible } : { active: false },
-		// Held off on purpose (2026-11-24): on a shared deployment it would let any store's owner run
-		// their own JavaScript on their storefront, checkout included. Off until the owner decides.
-		headerScripts: { active: false },
+		// A store's own code on its own pages (GoCommerce D527): the engine's switch decides, never
+		// the static record, which is every store's on a shared deployment.
+		headerScripts:
+			plugins.has('header-scripts') && (scripts.html || scripts.thankYouHtml) ? { active: true, ...scripts } : { active: false },
 	}
 }
 
