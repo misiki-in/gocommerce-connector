@@ -227,6 +227,9 @@ export class StoreService extends BaseService {
 			// the static record's, so the static record's other copy stays. Its own
 			// key for the description: theme content's `description` is shown copy.
 			...homeSeo(base.theme, profile?.home_seo),
+			// Where search engines should find the store, and whether to let them (D535).
+			...(profile?.storefront_url ? { storefrontUrl: profile.storefront_url } : {}),
+			noindex: profile?.noindex === true,
 			currencyCode: code,
 			currencySymbol: sameCurrency ? (base.currencySymbol ?? symbolFor(code)) : symbolFor(code),
 			currency: {
