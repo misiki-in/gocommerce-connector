@@ -127,6 +127,17 @@ function monthOf(raw: unknown): string | null {
 	return m ? `${m[2]}/${m[1]}` : null
 }
 
+/**
+ * The months a variant shows (D551): its own pair when it has either month,
+ * else the product's (D542). The pair falls back whole, so a variant's expiry
+ * is never shown beside another batch's manufacturing month.
+ */
+function monthsOf(v: Variant | undefined, p: Product): { manufactured: string | null; expires: string | null } {
+	const own = { manufactured: monthOf(v?.metadata?.manufactured), expires: monthOf(v?.metadata?.expires) }
+	if (own.manufactured || own.expires) return own
+	return { manufactured: monthOf(p.metadata?.manufactured), expires: monthOf(p.metadata?.expires) }
+}
+
 /** The fewest units of the product one order may carry (D436): 1 when the store set no minimum. */
 function minQuantityOf(raw: unknown): number {
 	const n = Number(raw)
@@ -190,6 +201,8 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		// Values in option order — `options[i]` answers `p.options[i]`.
 		options: arr(v.options).map((value, i) => ({ optionId: str(options[i]?.id), value })),
 		metadata: v.metadata ?? null,
+		/** "08/2026" or null: this variant's months, or the product's when it has none (D551). */
+		...monthsOf(v, p),
 		/** The boxes and cartons this variant is also sold in (D485); empty while the store's Pack sizes switch is off. */
 		packs: arr(v.packs).map(toPack),
 	}
@@ -275,9 +288,10 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		highlights: highlightsOf(p),
 		freeGift: freeGiftOf(p),
 		sections: sectionsOf(p),
-		// "08/2026", or null when the store left it blank (D542).
-		manufactured: monthOf(p.metadata?.manufactured),
-		expires: monthOf(p.metadata?.expires),
+		// "08/2026", or null when the store left it blank (D542): the lead
+		// variant's own months when it has them (D551), so a card shows the
+		// default variant's dates.
+		...monthsOf(lead, p),
 		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(p.metadata?.min_quantity),
 		// Counted by the engine, rounded down, and absent rather than zero.
