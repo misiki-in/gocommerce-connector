@@ -294,6 +294,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		...monthsOf(lead, p),
 		/** Start the quantity here and go no lower (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(p.metadata?.min_quantity),
+		/** Sell the minimum as a mix: a stepper per variant, added with cartService.addMix (D554). */
+		minQuantityMixed: minQuantityOf(p.metadata?.min_quantity) > 1 && p.metadata?.min_quantity_mixed === true,
 		// Counted by the engine, rounded down, and absent rather than zero.
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
@@ -572,6 +574,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		giftWrapQty: l.gift_wrap_qty ?? 0,
 		/** The product's minimum across all its lines (D436); 1 is no minimum. */
 		minQuantity: minQuantityOf(l.min_quantity),
+		/** The minimum counts this product's lines together in any mix (D554): one line may sit below it. */
+		minQuantityMixed: l.min_quantity_mixed === true,
 		/** The pack the line is bought as (D485), or null for single units. `qty` and `price` are then per pack. */
 		packId: l.pack_id ? str(l.pack_id) : null,
 		packName: l.pack_name || null,
