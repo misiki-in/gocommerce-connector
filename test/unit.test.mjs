@@ -2547,6 +2547,22 @@ test('an add-on goes into the stored cart by its id', async () => {
 	})
 })
 
+test('a mix of variants goes into the bag in one call, and lines and products say the minimum is a mix', async () => {
+	await withCart(async () => {
+		const bodies = []
+		const svc = new m.CartService(async (url, init) => {
+			const u = new URL(String(url))
+			if (init?.method === 'POST') bodies.push([u.pathname, JSON.parse(init.body)])
+			return Response.json({ data: { id: 'cart1', status: 'open', currency: 'INR', line_items: [cartLine({ min_quantity: 2, min_quantity_mixed: true })], item_count: 1, subtotal: money(4900, 'INR') } })
+		})
+		const cart = await svc.addMix({ lines: [{ variantId: '7', qty: 1 }, { variantId: '8', qty: 0 }, { variantId: 9, qty: 2 }] })
+		assert.deepEqual(bodies, [['/api/carts/cart1/line-items', { lines: [{ variant_id: 7, quantity: 1 }, { variant_id: 9, quantity: 2 }] }]])
+		assert.equal(cart.lineItems[0].minQuantity, 2)
+		assert.equal(cart.lineItems[0].minQuantityMixed, true)
+		await assert.rejects(svc.addMix({ lines: [{ variantId: '7', qty: 0 }] }), /Choose how many/)
+	})
+})
+
 test('the basket’s offers and its distance from free delivery are in major units', async () => {
 	await withCart(async () => {
 		const svc = new m.CartService(async (url) => {
@@ -6303,3 +6319,4 @@ test('newsTickerOf: one notice per line, escaped', () => {
 	assert.deepEqual(t.items, ['Sale today', 'New stock <b>in</b>'])
 	assert.equal(t.html, 'Sale today · New stock &lt;b&gt;in&lt;/b&gt;')
 })
+

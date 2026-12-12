@@ -178,6 +178,8 @@ export type CartLine = {
 	gift_wrap_qty?: number
 	/** The product's minimum order quantity, counted across its variants (D436); absent when it has none. */
 	min_quantity?: number
+	/** The minimum is made up across the product's variants in any mix (D554); absent otherwise. */
+	min_quantity_mixed?: boolean
 	/** The pack the line is bought as (D485); absent for single units. quantity, unit_price and available are then in packs. */
 	pack_id?: number
 	pack_name?: string

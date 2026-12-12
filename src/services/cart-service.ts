@@ -125,6 +125,32 @@ export class CartService extends BaseService {
 	}
 
 	/**
+	 * Adds several variants with one press, all or none (D554): the mix a product page builds for a
+	 * product whose minimum counts its variants together. Nothing is topped up line by line; a mix
+	 * short of the minimum is refused with `below_minimum_quantity` and leaves the bag as it was.
+	 * Lines with a quantity of 0 or less are left out.
+	 */
+	async addMix({ cartId, lines }: { cartId?: string | null; lines: { variantId: string | number; qty: number }[] }) {
+		const body = {
+			lines: (lines ?? [])
+				.filter((l) => Number(l.qty) > 0)
+				.map((l) => ({ variant_id: Number(l.variantId), quantity: Number(l.qty) })),
+		}
+		if (!body.lines.length) throw new GoCommerceError('Choose how many you want before adding this to your bag.', 400)
+		let id = clean(cartId) ?? storedCartId()
+		if (!id) id = await this.open()
+		const post = (cart: string) =>
+			this.data<Cart>(`/api/carts/${encodeURIComponent(cart)}/line-items`, { method: 'POST', body })
+		try {
+			return await this.present(await post(id))
+		} catch (err) {
+			// The remembered bag was checked out or expired: start a new one, as addToCart does.
+			if (!cartGone(err)) throw err
+			return this.present(await post(await this.open()))
+		}
+	}
+
+	/**
 	 * Adds an add-on from a product's "Complete the set" (D133) at its offer
 	 * price. The product it is offered with has to be in the bag already, so
 	 * this is called after adding it; the engine refuses one too many with the
