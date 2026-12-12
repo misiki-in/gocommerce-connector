@@ -2667,6 +2667,25 @@ test('manufacturing and expiry months cross as 08/2026, and blank or bad as null
 	assert.equal(m.toProduct(product()).expires, null)
 })
 
+test("a variant's own months win, as a pair, and the card takes the lead variant's (D551)", () => {
+	const p = m.toProduct(
+		product({
+			metadata: { manufactured: '2026-01', expires: '2027-01' },
+			variants: [
+				variant({ metadata: { expires: '2027-06' } }),
+				variant({ id: 13, sku: 'TEE-S-BLK', options: ['S', 'Black'], label: 'S / Black' }),
+			],
+		}),
+	)
+	// The pair falls back whole: the lead's expiry is not shown beside the product's made month.
+	assert.deepEqual([p.manufactured, p.expires], [null, '06/2027'])
+	assert.deepEqual([p.variants[0].manufactured, p.variants[0].expires], [null, '06/2027'])
+	assert.deepEqual([p.variants[1].manufactured, p.variants[1].expires], ['01/2026', '01/2027'])
+	const none = m.toProduct(product())
+	assert.equal(none.variants[0].manufactured, null)
+	assert.equal(none.variants[0].expires, null)
+})
+
 test('the size chart crosses padded, and anything else is no chart (D329)', () => {
 	const p = m.toProduct(product({ size_chart: { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: ' M ', values: ['102'] }, { size: '', values: ['1', '2'] }] } }))
 	assert.deepEqual(p.sizeChart, { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'M', values: ['102', ''] }] })
