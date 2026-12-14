@@ -475,6 +475,11 @@ export type Order = {
 	replacement?: ReplacementOffer | null
 	/** The handover (D472): the code to give the rider, while it is on its way in a store that asks for one, and the rider's photo. */
 	delivery_proof?: { otp?: string; photo_url?: string; otp_verified_at?: string } | null
+	/** The order's steps (D577), on a single order: each with when it happened, in the store's time zone. */
+	progress?: {
+		time_zone: string
+		steps: { key: string; label: string; done: boolean; current?: boolean; at?: string }[]
+	} | null
 	/** What store credit paid (D488), beside `total` as `gift_card` is, and how much of it has gone back on a cancel or refund. */
 	store_credit?: Money
 	store_credit_returned?: Money

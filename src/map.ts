@@ -866,6 +866,24 @@ export function toOrder(o: Order) {
 					otpVerifiedAt: o.delivery_proof.otp_verified_at || null,
 				}
 			: null,
+		/**
+		 * The order's steps (D577): placed, confirmed, packing, then ready for pickup and picked up, or
+		 * shipped, out for delivery and delivered; a cancelled, returned or refunded order ends on that
+		 * instead. `at` is null for a step done only because a later one is. Print each `at` in
+		 * `timeZone`, the store's. Null on a list of orders.
+		 */
+		progress: o.progress
+			? {
+					timeZone: o.progress.time_zone || null,
+					steps: (o.progress.steps ?? []).map((s) => ({
+						key: s.key,
+						label: s.label,
+						done: !!s.done,
+						current: !!s.current,
+						at: s.at || null,
+					})),
+				}
+			: null,
 		userEmail: o.email,
 		email: o.email,
 		phone: o.phone ?? null,
