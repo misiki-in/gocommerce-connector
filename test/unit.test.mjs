@@ -2509,6 +2509,20 @@ test('a product’s add-ons arrive priced, the own price struck and the offer ad
 	assert.equal(addOns[1].inStock, false)
 })
 
+test('a product page that passes its product id is not looked up again for add-ons or cross-sells', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const seen = []
+	const svc = new m.ProductService(async (url) => {
+		const u = new URL(String(url))
+		seen.push(u.pathname + u.search)
+		return Response.json({ data: [] })
+	})
+	await svc.listAddOns({ product: 'case', productId: 9 })
+	await svc.listCrossSells({ product: 'case', productId: '9', limit: 12 })
+	assert.deepEqual(seen, ['/api/add-ons?product_id=9', '/api/cross-sells?product_id=9&limit=12'])
+})
+
 test('a product’s other colours arrive as swatches, each with its link and picture', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
