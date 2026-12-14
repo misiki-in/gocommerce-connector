@@ -446,6 +446,8 @@ export type Order = {
 	payment_fee?: Money
 	/** What gift wrapping added (D429). Absent when not asked for; zero when the store wraps free. */
 	gift_wrap?: Money
+	/** What rounding the total to a whole unit added (D576); negative when it took some off. Absent when none. */
+	round_off?: Money
 	/** The delivery day and window the shopper chose (D435). Absent when none. */
 	delivery_slot?: DeliverySlot
 	tax: Money
@@ -596,6 +598,8 @@ export type CheckoutQuote = {
 	gift_card?: { last4: string; amount: Money } | null
 	/** What the signed-in shopper's store credit pays (D488), present only when some is used; after the gift card. */
 	store_credit?: Money
+	/** What rounding the total to a whole unit adds (D576), after every balance; negative when it takes some off. */
+	round_off?: Money
 	total: Money
 	/** The split when the method is `cod_partial` (D297). */
 	partial_cod?: PartialCOD | null

@@ -4037,6 +4037,7 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 			giftWrap: null,
 			giftCard: null,
 			storeCredit: null,
+			roundOff: null,
 			partialCod: null,
 			total: 1151.19,
 		})
@@ -4198,6 +4199,15 @@ test('gift wrapping is asked for on the quote and the order, and its charge come
 	const cart = { id: 'c1', status: 'open', currency: 'INR', line_items: [], created_at: '', updated_at: '' }
 	assert.equal(m.toCart(cart, { giftWrap: true }).giftWrap, true)
 	assert.equal(m.toCart(cart, {}).giftWrap, false)
+})
+
+test('the Round Off comes back on the quote and the order, signed, and is absent when the store does not round (D576)', () => {
+	const q = { subtotal: inr(44937), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), total: inr(44900) }
+	assert.equal(m.toCheckoutQuote(q).roundOff, null, 'not rounding')
+	assert.deepEqual([m.toCheckoutQuote({ ...q, round_off: inr(-37) }).roundOff, m.toCheckoutQuote({ ...q, round_off: inr(-37) }).total], [-0.37, 449])
+	const order = { id: 1, number: 'GC-4', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR', subtotal: inr(10050), shipping: inr(0), discount: inr(0), tax: inr(0), tax_inclusive: true, total: inr(10100), refunded: inr(0), address: {}, lines: [], created_at: '', updated_at: '' }
+	assert.equal(m.toOrder(order).roundOff, null, 'placed without rounding')
+	assert.equal(m.toOrder({ ...order, round_off: inr(50) }).roundOff, 0.5)
 })
 
 test('delivery slots are offered for the PIN code on the cart, and the one chosen goes with checkout (D435)', async () => {
@@ -4611,7 +4621,7 @@ test('a total that moved since the quote is refused with the new figures, and co
 		const changes = []
 		svc.expectTotal({ cartId: 'cart_q', total: 1151, onChange: (...args) => changes.push(args) })
 		const refused = await svc.checkoutCOD({ cartId: 'cart_q' }).catch((e) => e)
-		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, storeCredit: null, total: 1201, partialCod: null }
+		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, storeCredit: null, roundOff: null, total: 1201, partialCod: null }
 		const sentence = 'Your total changed to ₹1,201. Check the new total and confirm again.'
 		assert.deepEqual([refused.status, refused.message, refused.details], [409, sentence, figures])
 		assert.deepEqual(changes, [[figures, sentence]])
