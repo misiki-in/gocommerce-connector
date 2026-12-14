@@ -6357,6 +6357,13 @@ test('an order carries its proof of delivery: the code while it is on its way, a
 	assert.equal(m.toOrder(cashfreeOrder).deliveryProof, null)
 })
 
+test('an order carries its booking line, token and all, and none when it books nothing (D583)', () => {
+	const line = 'Consultation: Mon 15 Dec, 10:00-10:15, with Dr Rao, token 5'
+	assert.equal(m.toOrder({ ...cashfreeOrder, metadata: { booking: line } }).booking, line)
+	assert.equal(m.toOrder({ ...cashfreeOrder, metadata: { booking: 7 } }).booking, null)
+	assert.equal(m.toOrder(cashfreeOrder).booking, null)
+})
+
 test('an order carries its steps in the store’s time zone, and a step with no time keeps none (D577)', () => {
 	const o = m.toOrder({
 		...cashfreeOrder,
