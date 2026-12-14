@@ -797,6 +797,8 @@ export function toOrder(o: Order) {
 		codCharges: toMajor(o.payment_fee),
 		/** What gift wrapping added (D429); null when not asked for, 0 when the store wraps free. */
 		giftWrap: o.gift_wrap ? toMajor(o.gift_wrap) : null,
+		/** The store's Round Off (D576), already inside `total`; negative when it took some off, null when none. */
+		roundOff: o.round_off ? toMajor(o.round_off) : null,
 		/** The delivery day and window the shopper chose (D435), with its label; null when none. */
 		deliverySlot: o.delivery_slot ? withSlotLabel(o.delivery_slot) : null,
 		/** What gift cards paid (D250); `total` is what the payment method took, so the order came to the two together. */
@@ -1065,6 +1067,8 @@ export function toCheckoutQuote(q: CheckoutQuote) {
 		giftCard: q.gift_card ? { last4: q.gift_card.last4, amount: toMajor(q.gift_card.amount) } : null,
 		/** What the shopper's store credit pays (D488); null when none is used. */
 		storeCredit: q.store_credit ? toMajor(q.store_credit) : null,
+		/** The store's Round Off (D576), already inside `total`; negative when it takes some off, null when none. */
+		roundOff: q.round_off ? toMajor(q.round_off) : null,
 		total: toMajor(q.total),
 		/** The split, quoted for `cod_partial` alone (D297). */
 		partialCod: toPartialCod(q.partial_cod),
