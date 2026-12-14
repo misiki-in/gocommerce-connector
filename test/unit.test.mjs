@@ -4123,6 +4123,31 @@ test('a pickup checkout needs no street: it is quoted and placed with pickup, th
 	}
 })
 
+test('a table set on the cart goes with a card-gateway checkout as metadata.table, and nothing else moves (D573)', async () => {
+	quoteBrowser({ pickup: true, shippingAddress: { firstName: 'Asha', lastName: 'Rao', phone: '9800000000', email: 'asha@example.com' } })
+	const placed = []
+	const fetcher = async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('')
+		if (u.pathname === '/api/checkout/razorpay') {
+			placed.push(JSON.parse(init.body))
+			const order = { id: 1, number: 'GC-9', status: 'pending', payment_status: 'pending', payment_provider: 'razorpay', currency: 'INR', total: inr(25000), address: {}, created_at: '', updated_at: '' }
+			return Response.json({ data: { order, payment: { kind: 'client_action', provider: 'razorpay', client_data: { razorpay_order_id: 'order_1', key_id: 'rzp_test', amount: 25000, currency: 'INR' } } } })
+		}
+		return Response.json({ data: [] })
+	}
+	try {
+		await new m.CartService(fetcher).updateCart2({ cartId: 'cart_q', table: ' Patio 2 ' })
+		const rp = await new m.CheckoutService(fetcher).checkoutRazorpay({ cartId: 'cart_q' })
+		assert.equal(placed[0].metadata?.table, 'Patio 2')
+		assert.deepEqual([rp.amount, rp.currency], [25000, 'INR'])
+		const { metadata, ...rest } = placed[0]
+		assert.deepEqual(rest, { cart_id: 'cart_q', email: 'asha@example.com', phone: '9800000000', name: 'Asha Rao', pickup: true })
+	} finally {
+		leaveBrowser()
+	}
+})
+
 test('gift wrapping is asked for on the quote and the order, and its charge comes back on both (D429)', async () => {
 	quoteBrowser({
 		giftWrap: true,

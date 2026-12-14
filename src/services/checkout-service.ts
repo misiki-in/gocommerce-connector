@@ -463,7 +463,9 @@ export class CheckoutService extends BaseService {
 				attempt: { key, body: `${code}:${serialised}`, ...(meta ? { meta } : {}), ...(attribution ? { attribution } : {}) },
 			})
 		}
+		// The table rides on every method here, gateways included, which core calls with a cart alone (D573).
 		const metadata = {
+			...(extras.table ? { table: extras.table } : {}),
 			...extra.metadata,
 			...(meta ? { meta_capi: meta } : {}),
 			...(attribution ? { attribution } : {}),

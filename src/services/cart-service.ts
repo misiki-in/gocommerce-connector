@@ -336,6 +336,11 @@ export class CartService extends BaseService {
 		 * Unlike the address it is kept on the engine's cart, which copies it onto the order.
 		 */
 		note?: string | null
+		/**
+		 * A restaurant's table (D573), from the QR code the diner scanned; `''` or null clears it.
+		 * Every checkout of this cart, whichever payment method, sends it as `metadata.table`.
+		 */
+		table?: string | null
 	}) {
 		const id = clean(args.cartId) ?? storedCartId()
 		if (!id) return emptyCart(await this.currency())
@@ -354,6 +359,7 @@ export class CartService extends BaseService {
 			}
 		}
 		if (args.giftWrap !== undefined) patch.giftWrap = args.giftWrap || undefined
+		if (args.table !== undefined) patch.table = args.table?.trim().slice(0, 40) || undefined
 		if (args.storeCredit !== undefined) patch.storeCredit = args.storeCredit && args.storeCredit > 0 ? args.storeCredit : undefined
 		if (args.deliverySlot !== undefined) patch.deliverySlot = args.deliverySlot || undefined
 		if (args.answers !== undefined) patch.answers = args.answers
