@@ -6357,6 +6357,25 @@ test('an order carries its proof of delivery: the code while it is on its way, a
 	assert.equal(m.toOrder(cashfreeOrder).deliveryProof, null)
 })
 
+test('an order carries its steps in the store’s time zone, and a step with no time keeps none (D577)', () => {
+	const o = m.toOrder({
+		...cashfreeOrder,
+		progress: {
+			time_zone: 'Asia/Kolkata',
+			steps: [
+				{ key: 'placed', label: 'Order placed', done: true, at: '2026-12-14T10:00:00Z' },
+				{ key: 'confirmed', label: 'Order confirmed', done: true },
+				{ key: 'shipped', label: 'Shipped', done: true, current: true, at: '2026-12-14T12:00:00Z' },
+				{ key: 'delivered', label: 'Delivered', done: false },
+			],
+		},
+	})
+	assert.equal(o.progress.timeZone, 'Asia/Kolkata')
+	assert.deepEqual(o.progress.steps[1], { key: 'confirmed', label: 'Order confirmed', done: true, current: false, at: null })
+	assert.equal(o.progress.steps[2].current, true)
+	assert.equal(m.toOrder(cashfreeOrder).progress, null)
+})
+
 // The hello bar and news ticker reach the storefront on their own, with the store's words made
 // safe for the {@html} slots they are drawn in.
 test('helloBarOf: the message, linked and coloured, never markup of its own', () => {
