@@ -115,6 +115,8 @@ export type Product = {
 	designable?: boolean
 	/** The chart a shopper reads to choose a size (D329): the product's own, else its category's. */
 	size_chart?: SizeChart | null
+	/** Price per unit by how many are bought (D566, Pro): on the single product while they apply. */
+	quantity_prices?: { min_quantity: number; amount_minor: number }[]
 	options: ProductOption[] | null
 	variants: Variant[] | null
 	collections: { id: number; slug: string; title: string }[] | null
