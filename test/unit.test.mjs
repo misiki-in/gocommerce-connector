@@ -2702,6 +2702,16 @@ test("a variant's own months win, as a pair, and the card takes the lead variant
 	assert.equal(none.variants[0].expires, null)
 })
 
+test('quantity pricing crosses as ranges in major units (D566)', () => {
+	const p = m.toProduct(product({ quantity_prices: [{ min_quantity: 1, amount_minor: 3000 }, { min_quantity: 2, amount_minor: 2800 }, { min_quantity: 5, amount_minor: 2500 }] }))
+	assert.deepEqual(p.quantityPrices, [
+		{ from: 1, to: 1, price: 30 },
+		{ from: 2, to: 4, price: 28 },
+		{ from: 5, to: null, price: 25 }
+	])
+	assert.deepEqual(m.toProduct(product()).quantityPrices, [])
+})
+
 test('the size chart crosses padded, and anything else is no chart (D329)', () => {
 	const p = m.toProduct(product({ size_chart: { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: ' M ', values: ['102'] }, { size: '', values: ['1', '2'] }] } }))
 	assert.deepEqual(p.sizeChart, { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'M', values: ['102', ''] }] })

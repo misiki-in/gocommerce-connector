@@ -150,6 +150,20 @@ function freeGiftOf(p: Product): string | null {
 }
 
 /**
+ * The product's quantity pricing (D566): `[{ from, to, price }]` in quantity
+ * order, `to` null on the last slab, prices in major units like every other
+ * price here. Empty when the product has none, or the store is not on Pro.
+ */
+export function quantityPricesOf(p: Product): { from: number; to: number | null; price: number }[] {
+	const slabs = Array.isArray(p.quantity_prices) ? p.quantity_prices : []
+	return slabs.map((s, i) => ({
+		from: s.min_quantity,
+		to: i + 1 < slabs.length ? slabs[i + 1].min_quantity - 1 : null,
+		price: minorToMajor(s.amount_minor, p.currency)
+	}))
+}
+
+/**
  * The product's size chart (D329), as the storefront draws it: null when there
  * is none or it is not one, short rows padded so every row answers every column.
  */
@@ -300,6 +314,7 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
 		sizeChart: sizeChartOf(p),
+		quantityPrices: quantityPricesOf(p),
 		// Product-level stock is what a card shows before a variant is picked:
 		// buyable when any live variant is, counted only where counting means
 		// something.
