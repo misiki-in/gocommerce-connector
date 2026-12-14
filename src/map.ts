@@ -884,6 +884,11 @@ export function toOrder(o: Order) {
 					})),
 				}
 			: null,
+		/**
+		 * The booked time slot, as the store wrote it: "Consultation: Mon 15 Dec, 10:00-10:15, with
+		 * Dr Rao, token 5" (D465, D583). Null when the order books nothing.
+		 */
+		booking: typeof o.metadata?.booking === 'string' && o.metadata.booking ? o.metadata.booking : null,
 		userEmail: o.email,
 		email: o.email,
 		phone: o.phone ?? null,

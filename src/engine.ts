@@ -475,6 +475,8 @@ export type Order = {
 	replacement?: ReplacementOffer | null
 	/** The handover (D472): the code to give the rider, while it is on its way in a store that asks for one, and the rider's photo. */
 	delivery_proof?: { otp?: string; photo_url?: string; otp_verified_at?: string } | null
+	/** Free-form facts about the order; `booking` is its booked time slot (GoCommerce D465), with its token number once the store gives them (D583). */
+	metadata?: Record<string, unknown>
 	/** The order's steps (D577), on a single order: each with when it happened, in the store's time zone. */
 	progress?: {
 		time_zone: string
