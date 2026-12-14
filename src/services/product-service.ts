@@ -122,10 +122,10 @@ export class ProductService extends CatalogService {
 	 * add-on at the price ticking it adds. Only add-ons that can be bought
 	 * arrive; an engine without the route offers none.
 	 */
-	async listAddOns({ product }: { product: string }) {
-		const p = await this.findProduct(String(product))
+	async listAddOns({ product, productId }: { product: string; productId?: string | number }) {
+		const id = await this.idOf(product, productId)
 		try {
-			return ((await this.data<AddOn[] | null>('/api/add-ons', { query: { product_id: p.id } })) ?? []).map(toAddOn)
+			return ((await this.data<AddOn[] | null>('/api/add-ons', { query: { product_id: id } })) ?? []).map(toAddOn)
 		} catch (err) {
 			if (err instanceof GoCommerceError && err.status === 404) return []
 			throw err
@@ -138,10 +138,10 @@ export class ProductService extends CatalogService {
 	 * related products already fill in from the category, and the page should
 	 * not draw the same fill twice.
 	 */
-	async listCrossSells({ product, limit }: { product: string; limit?: number }) {
-		const p = await this.findProduct(String(product))
+	async listCrossSells({ product, productId, limit }: { product: string; productId?: string | number; limit?: number }) {
+		const id = await this.idOf(product, productId)
 		try {
-			const rows = (await this.data<Product[] | null>('/api/cross-sells', { query: { product_id: p.id, limit } })) ?? []
+			const rows = (await this.data<Product[] | null>('/api/cross-sells', { query: { product_id: id, limit } })) ?? []
 			return rows.map((r) => toProduct(r))
 		} catch (err) {
 			if (err instanceof GoCommerceError && err.status === 404) return []
@@ -162,6 +162,16 @@ export class ProductService extends CatalogService {
 			if (err instanceof GoCommerceError && err.status === 404) return []
 			throw err
 		}
+	}
+
+	/**
+	 * The engine id of `product`. A product page already has it, and passing it
+	 * as `productId` saves fetching the whole product again for each section
+	 * that asks: add-ons and cross-sells each did, on every product page.
+	 */
+	private async idOf(product: string, productId?: string | number) {
+		if (productId != null && productId !== '') return productId
+		return (await this.findProduct(String(product))).id
 	}
 
 	private async relatedTo(find: () => Promise<Product>, limit?: number) {
