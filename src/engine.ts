@@ -844,6 +844,8 @@ export type CmsPage = {
 	title: string
 	body: string
 	excerpt?: string
+	/** "post" for a blog post (D586), else "page". */
+	kind?: string
 	status: string
 	language: string
 	seo?: Record<string, string>
