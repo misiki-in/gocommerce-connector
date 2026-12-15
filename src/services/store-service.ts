@@ -259,6 +259,8 @@ export class StoreService extends BaseService {
 				locationBar: flag(plugins.has('location-bar')),
 				// D414: the home page's category row on phones, the same way.
 				categoryRow: flag(plugins.has('category-row')),
+				// D586: the store's blog; while off, /blog and its links are absent.
+				blog: flag(plugins.has('blog')),
 				// The seller pages (/vendors, /store/[slug]) open once the store has a seller.
 				// Not isMultiVendor: that also offers shoppers "Join as a vendor", and a
 				// GoCommerce store creates its sellers itself (D308).

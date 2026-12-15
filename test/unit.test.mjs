@@ -3035,6 +3035,45 @@ test('the category row is on only when the store switched it on (D414)', async (
 	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.categoryRow, { active: false })
 })
 
+test('the blog reads ext/cms posts, cover from the SEO picture, and says whether it is on (D586)', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	const post = {
+		id: 4, slug: 'summer', title: 'Summer', body: '<p>Hi</p>', excerpt: 'New range', language: 'en',
+		kind: 'post', status: 'published', seo: { image: 'https://cdn.example/c.jpg' },
+		published_at: '2026-12-01T00:00:00Z', created_at: '2026-11-30T00:00:00Z', updated_at: '2026-12-02T00:00:00Z',
+	}
+	const seen = []
+	const svc = new m.BlogService(async (url) => {
+		seen.push(String(url))
+		if (String(url).includes('/x/cms/posts/nope')) return Response.json({ error: { message: 'no post' } }, { status: 404 })
+		if (String(url).includes('/x/cms/posts/')) return Response.json({ data: post })
+		return Response.json({ data: [post], meta: { total: 1, page: 1, limit: 20 } })
+	})
+	const list = await svc.list({ page: 1 })
+	assert.equal(list.data.length, 1)
+	assert.equal(list.data[0].imageUrl, 'https://cdn.example/c.jpg')
+	assert.equal(list.data[0].createdAt, '2026-12-01T00:00:00Z', 'a post is dated by its publication')
+	assert.match(seen[0], /\/x\/cms\/posts\?/)
+	const one = await svc.getOne('summer')
+	assert.equal(one.title, 'Summer')
+	assert.equal(one.metaDescription, 'New range')
+	await assert.rejects(svc.getOne('nope'), (err) => err.status === 404, 'a missing post, or the blog off, is a 404')
+
+	m.clearStoreCache()
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop' }))
+	let plugins = [{ key: 'blog', title: 'Blog', settings: {} }]
+	const store = new m.StoreService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (path === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	assert.deepEqual((await store.getStoreByIdOrDomain()).plugins.blog, { active: true })
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await store.getStoreByIdOrDomain()).plugins.blog, { active: false })
+})
+
 test('free-delivery messages at checkout hide only when the store switched it on (D418)', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })

@@ -9,11 +9,12 @@
  * a silent success would tell a shopper their message was sent when nothing
  * left the browser.
  */
-import type { Plugin } from '../engine'
+import type { CmsPage, Plugin } from '../engine'
+import { toCmsPage } from '../map'
 import { NotSupportedError } from '../errors'
 import { readStaticStore } from '../static-store'
 import { resolveRestLocally } from '../rest-guard'
-import { BaseService, emptyPage } from './base.service'
+import { BaseService, emptyPage, toPage } from './base.service'
 import { StoreFacts } from './facts'
 import { MeilisearchService } from './meilisearch-service'
 import { StoreService } from './store-service'
@@ -174,13 +175,25 @@ export class PopularityService extends BaseService {
 	}
 }
 
+/**
+ * The store's blog (D586): ext/cms posts, newest first. Off until the store
+ * switches the blog plugin on; until then the engine answers 404, which is the
+ * storefront's /blog 404 too.
+ */
 export class BlogService extends BaseService {
-	async list(_args: Record<string, unknown> = {}) {
-		return emptyPage()
+	async list({ page = 1, limit = 20 }: { page?: number; limit?: number; q?: string } = {}) {
+		const env = await this.engine<CmsPage[] | null>('/x/cms/posts', { query: { page, limit } })
+		return toPage(env, toBlogPost)
 	}
-	async getOne(_slug: string): Promise<never> {
-		throw refuse('BlogService', 'getOne', 'the engine has no blog; publish articles as pages')
+	async getOne(slug: string) {
+		return toBlogPost(await this.data<CmsPage>(`/x/cms/posts/${encodeURIComponent(String(slug))}`))
 	}
+}
+
+/** A post is a page whose SEO picture is its cover, under the names the blog pages read. */
+function toBlogPost(p: CmsPage) {
+	const page = toCmsPage(p)
+	return { ...page, imageUrl: page.metaImage, thumbnail: page.metaImage, createdAt: page.publishedAt ?? page.createdAt }
 }
 
 export class BannerService extends BaseService {
