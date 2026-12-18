@@ -182,6 +182,8 @@ export type CartLine = {
 	min_quantity?: number
 	/** The minimum is made up across the product's variants in any mix (D554); absent otherwise. */
 	min_quantity_mixed?: boolean
+	/** The variant's own minimum order quantity, counted over its units alone (D592); absent when it has none. */
+	variant_min_quantity?: number
 	/** The pack the line is bought as (D485); absent for single units. quantity, unit_price and available are then in packs. */
 	pack_id?: number
 	pack_name?: string

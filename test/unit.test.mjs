@@ -6138,6 +6138,17 @@ test('a minimum order quantity crosses on the product and the basket line, 1 whe
 	assert.equal(cart(line).lineItems[0].minQuantity, 1)
 })
 
+test("a variant's own minimum crosses on the variant and the basket line, 1 when there is none (D592)", () => {
+	const p = m.toProduct(product())
+	assert.equal(p.variants[0].minQuantity, 1)
+	const own = m.toProduct(product({ variants: [{ ...product().variants[0], metadata: { min_quantity: 2 } }] }))
+	assert.equal(own.variants[0].minQuantity, 2)
+	const line = { id: 9, variant_id: 3, product_id: 2, sku: 'SAF-6', title: 'Saffron', quantity: 2, unit_price: inr(100), total: inr(200), current_price: inr(100), in_stock: true, price_changed: false }
+	const cart = (l) => m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [l], created_at: '', updated_at: '' }, {})
+	assert.equal(cart({ ...line, variant_min_quantity: 2 }).lineItems[0].variantMinQuantity, 2)
+	assert.equal(cart(line).lineItems[0].variantMinQuantity, 1)
+})
+
 test('order again and quick order post to the bag and map what would not go in (D484)', async () => {
 	await withCart(async () => {
 		m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
