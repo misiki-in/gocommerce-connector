@@ -201,6 +201,8 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		allowBackorder: v.active && v.continue_selling,
 		/** The merchant's stated ship-from day, YYYY-MM-DD, or null (D356). Show it as "Ships from", never as an arrival date. */
 		shipsFrom: v.ships_from || null,
+		/** This variant's own minimum order quantity, over its units alone (D592); 1 is no minimum. */
+		minQuantity: minQuantityOf(v.metadata?.min_quantity),
 		active: v.active,
 		weight: v.weight_grams ?? null,
 		// The engine keeps every weight in grams.
@@ -591,6 +593,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		minQuantity: minQuantityOf(l.min_quantity),
 		/** The minimum counts this product's lines together in any mix (D554): one line may sit below it. */
 		minQuantityMixed: l.min_quantity_mixed === true,
+		/** The line's variant's own minimum, over its units alone (D592); 1 is no minimum. Holds beside minQuantity. */
+		variantMinQuantity: minQuantityOf(l.variant_min_quantity),
 		/** The pack the line is bought as (D485), or null for single units. `qty` and `price` are then per pack. */
 		packId: l.pack_id ? str(l.pack_id) : null,
 		packName: l.pack_name || null,
