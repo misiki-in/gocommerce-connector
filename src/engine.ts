@@ -55,6 +55,10 @@ export type Variant = {
 	origin_country?: string
 	hs_code?: string
 	weight_grams?: number
+	/** The unit the merchant entered the weight in: g, kg, ml, l, oz or lb (D592). */
+	weight_unit?: string
+	/** The stored grams rendered in `weight_unit` by the engine, e.g. "500 ml" or "1.5 L". */
+	weight?: string
 	dimensions?: { length_mm?: number; width_mm?: number; height_mm?: number }
 	images?: VariantImage[]
 	image?: VariantImage

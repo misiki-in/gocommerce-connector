@@ -144,6 +144,19 @@ function minQuantityOf(raw: unknown): number {
 	return Number.isInteger(n) && n > 1 ? n : 1
 }
 
+/**
+ * A variant's weight as the merchant entered it (D592): `{ weight: 1.5, weightUnit: 'L' }` for a
+ * 1.5 litre bottle, not 1500 grams. The engine renders the stored grams in the variant's unit
+ * ("500 ml", "1.5 L", "2 kg"), so the number and the unit are read off that and no conversion
+ * factor lives here. An engine that sends grams alone gets grams; no weight is two nulls.
+ */
+export function weightOf(v: Variant | undefined): { weight: number | null; weightUnit: string | null } {
+	if (v?.weight_grams == null) return { weight: null, weightUnit: null }
+	const shown = /^\s*(-?\d+(?:\.\d+)?)\s*(\S+)\s*$/.exec(v.weight ?? '')
+	if (shown) return { weight: Number(shown[1]), weightUnit: shown[2] }
+	return { weight: v.weight_grams, weightUnit: 'g' }
+}
+
 function freeGiftOf(p: Product): string | null {
 	const raw = p.metadata?.free_gift
 	return typeof raw === 'string' && raw.trim() ? raw.trim() : null
@@ -204,9 +217,7 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		/** This variant's own minimum order quantity, over its units alone (D592); 1 is no minimum. */
 		minQuantity: minQuantityOf(v.metadata?.min_quantity),
 		active: v.active,
-		weight: v.weight_grams ?? null,
-		// The engine keeps every weight in grams.
-		weightUnit: v.weight_grams == null ? null : 'g',
+		...weightOf(v),
 		length: v.dimensions?.length_mm ?? null,
 		width: v.dimensions?.width_mm ?? null,
 		height: v.dimensions?.height_mm ?? null,
@@ -292,8 +303,7 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		maxPrice: prices.includes(null as unknown as number) ? null : prices.length ? Math.max(...prices) : 0,
 		sku: lead?.sku ?? null,
 		barcode: lead?.barcode ?? null,
-		weight: lead?.weight_grams ?? null,
-		weightUnit: lead?.weight_grams == null ? null : 'g',
+		...weightOf(lead),
 		originCountry: lead?.origin_country ?? null,
 		thumbnail: images[0] ?? null,
 		image_url: images[0] ?? null,
