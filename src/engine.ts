@@ -506,6 +506,8 @@ export type ReplacementOffer = {
 	open_until: string | null
 	photo_required: boolean
 	replacement_only: boolean
+	/** The store takes returns only: no replacement or exchange can be asked for (D602). Absent from engines before it. */
+	returns_only?: boolean
 	max_photos: number
 	requests: ReplacementRequest[] | null
 	/** By order line id, the same-price, in-stock variants a line can be exchanged for (D383). Absent when the store takes no exchanges. */
