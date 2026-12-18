@@ -1181,6 +1181,8 @@ export function toReplacementOffer(o: ReplacementOffer | null | undefined) {
 		openUntil: o.open_until ?? null,
 		photoRequired: !!o.photo_required,
 		replacementOnly: !!o.replacement_only,
+		/** Only a return can be asked for: show no replacement or exchange (D602). */
+		returnsOnly: !!o.returns_only,
 		maxPhotos: o.max_photos || 5,
 		/** The store's reasons; when not empty, a request names one of them (D501). */
 		reasons: arr(o.reasons) as string[],

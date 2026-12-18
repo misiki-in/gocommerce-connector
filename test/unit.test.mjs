@@ -5590,6 +5590,9 @@ test('a replacement request goes as the signed-in shopper, photos and all, and r
 		assert.equal(m.toReplacementRequest({ ...request, status: 'rejected' }).stage, 'rejected')
 		assert.deepEqual(m.toReplacementOffer({ open_until: null, max_photos: 5, requests: [], return_reasons: ['Does not fit'] }).returnReasons, ['Does not fit'])
 		assert.deepEqual(offer.returnReasons, [], 'a store that takes no returns offers no reasons for one')
+		// D602: a store that takes returns only says so; an engine before it reads as not.
+		assert.equal(m.toReplacementOffer({ open_until: null, max_photos: 5, requests: [], returns_only: true }).returnsOnly, true)
+		assert.equal(offer.returnsOnly, false)
 		// A return that names its reason sends no note.
 		await svc.requestReplacement({ orderNo: 'GC-000070', kind: 'return', lines: [{ lineId: '31', qty: 1 }], policyReason: 'Does not fit' })
 		assert.equal(sent.init.body.get('description'), '')
