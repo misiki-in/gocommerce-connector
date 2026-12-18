@@ -264,17 +264,21 @@ export class OrderService extends BaseService {
 	async requestReplacement({
 		orderNo,
 		lines,
-		description,
+		description = '',
 		photos = [],
 		kind = 'replacement',
 		policyReason = '',
 	}: {
 		orderNo: string
 		lines: { lineId: string; qty: number; variantId?: string }[]
-		description: string
+		/** What is wrong. Optional on a return that names its `policyReason` (D594). */
+		description?: string
 		photos?: Blob[]
 		kind?: 'replacement' | 'return' | 'exchange'
-		/** One of `order.replacement.reasons`, required when the store lists any (D501). */
+		/**
+		 * One of `order.replacement.reasons`, required when the store lists any (D501). A return
+		 * picks from `order.replacement.returnReasons` (D594).
+		 */
 		policyReason?: string
 	}) {
 		const body = new FormData()
