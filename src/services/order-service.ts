@@ -70,14 +70,14 @@ export class OrderService extends BaseService {
 			const part = order.partial_cod
 			const verify = VERIFY[part?.gateway ?? order.payment_provider]
 			if (!verify || !kept.reference || !['pending', 'failed'].includes(order.payment_status) || part?.advance_paid) {
-				return this.withInvoice(order, kept.token)
+				return this.withInvoice(await this.withReturnOffer(order), kept.token)
 			}
 			// A failed check leaves the order as it read; the webhook may still settle it.
 			const checked = await this.data<{ payment_status: string; advance_paid?: string }>(verify(encodeURIComponent(kept.reference)), {
 				method: 'POST',
 			}).catch(() => null)
 			const moved = checked && (checked.payment_status !== order.payment_status || (part && checked.advance_paid === 'true'))
-			return this.withInvoice(moved ? await read() : order, kept.token)
+			return this.withInvoice(await this.withReturnOffer(moved ? await read() : order), kept.token)
 		}
 		if (sessionToken()) {
 			const order = await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })
@@ -88,6 +88,18 @@ export class OrderService extends BaseService {
 			404,
 			'not_found',
 		)
+	}
+
+	/**
+	 * A kept order with the account's return offer (D335). The engine's guest read never carries
+	 * `replacement`, which only the account's read attaches, and asking needs the account anyway; so a
+	 * signed-in shopper who opens an order this browser placed would never see "Request a return".
+	 * Signed out, or an order this account does not hold, it is the token's copy as it was.
+	 */
+	private async withReturnOffer(order: Order): Promise<Order> {
+		if (order.replacement || !sessionToken()) return order
+		const mine = await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(order.number)}`, { auth: true }).catch(() => null)
+		return mine?.replacement ? { ...order, replacement: mine.replacement } : order
 	}
 
 	/**
