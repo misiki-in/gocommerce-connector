@@ -2896,6 +2896,8 @@ test('a contact page gets the address, map, hours and WhatsApp number the store 
 		phone: '',
 		country: 'IN',
 		address: { line1: '12 Market Road', line2: 'Unit 4', city: 'Pune', state: 'Maharashtra', postal_code: '411001', country: 'IN' },
+		legal_name: 'Shop Retail Pvt Ltd',
+		tax_id: '27ABCDE1234F1Z5',
 		map_location: '18.5204,73.8567',
 		opening_hours: [{ day: 'mon', opens: '10:00', closes: '19:00' }],
 	}
@@ -2911,6 +2913,9 @@ test('a contact page gets the address, map, hours and WhatsApp number the store 
 	// The shape the storefront's contact page and home-page JSON-LD already read.
 	assert.deepEqual(store.address, { street: '12 Market Road, Unit 4', city: 'Pune', state: 'Maharashtra', pincode: '411001', country: 'IN' })
 	assert.equal(store.mapLocation, '18.5204,73.8567')
+	// Who the seller is, published with the address (GoCommerce D600), for a theme's footer.
+	assert.equal(store.businessLegalName, 'Shop Retail Pvt Ltd')
+	assert.equal(store.businessTaxId, '27ABCDE1234F1Z5')
 	// Beside the address form's default country, never over it.
 	assert.equal(store.businessCountry, 'IN')
 	assert.equal(store.country, undefined)
@@ -2927,6 +2932,8 @@ test('a contact page gets the address, map, hours and WhatsApp number the store 
 	assert.equal(quiet.mapLocation, undefined)
 	assert.equal(quiet.openingHours, undefined)
 	assert.equal(quiet.businessCountry, undefined)
+	assert.equal(quiet.businessLegalName, undefined)
+	assert.equal(quiet.businessTaxId, undefined)
 	assert.equal(quiet.plugins.whatsappChatButton.active, false)
 	assert.equal(quiet.plugins.whatsappChatButton.phone, undefined)
 })

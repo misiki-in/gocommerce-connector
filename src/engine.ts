@@ -742,6 +742,9 @@ export type StoreProfile = {
 	 */
 	country?: string
 	address?: { line1: string; line2: string; city: string; state: string; postal_code: string; country: string } | null
+	/** The registered name and tax id (a GSTIN in India), only while the address is shown (D600). */
+	legal_name?: string
+	tax_id?: string
 	map_location?: string
 	opening_hours?: OpeningHours[]
 	/**
