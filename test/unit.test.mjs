@@ -5486,6 +5486,27 @@ test('a replacement request goes as the signed-in shopper, photos and all, and r
 		// A return reads as returned once the store records it back (D355).
 		assert.equal(got.returned, false)
 		assert.equal(m.toReplacementRequest({ ...request, kind: 'return', return_id: 9 }).returned, true)
+
+		// D594: where a return has got to, and what came back, to follow from My Orders.
+		const back = m.toReplacementRequest({
+			...request, kind: 'return', return_id: 9, stage: 'refunded',
+			returned_at: '2026-12-05T10:00:00Z', return_refunded: inr(150000),
+		})
+		assert.equal(back.stage, 'refunded')
+		assert.equal(back.returnedAt, '2026-12-05T10:00:00Z')
+		assert.equal(back.returnRefunded, 1500)
+		assert.equal(got.stage, 'approved')
+		assert.equal(got.returnRefunded, null)
+		// An engine before D594 sends no stage: it is read from the status and the recorded return.
+		assert.equal(m.toReplacementRequest({ ...request, status: 'pending', stage: undefined }).stage, 'requested')
+		assert.equal(m.toReplacementRequest({ ...request, kind: 'return', return_id: 9 }).stage, 'received')
+		assert.equal(m.toReplacementRequest({ ...request, status: 'rejected' }).stage, 'rejected')
+		assert.deepEqual(m.toReplacementOffer({ open_until: null, max_photos: 5, requests: [], return_reasons: ['Does not fit'] }).returnReasons, ['Does not fit'])
+		assert.deepEqual(offer.returnReasons, [], 'a store that takes no returns offers no reasons for one')
+		// A return that names its reason sends no note.
+		await svc.requestReplacement({ orderNo: 'GC-000070', kind: 'return', lines: [{ lineId: '31', qty: 1 }], policyReason: 'Does not fit' })
+		assert.equal(sent.init.body.get('description'), '')
+		assert.equal(sent.init.body.get('kind'), 'return')
 	} finally {
 		delete globalThis.window
 		delete globalThis.document

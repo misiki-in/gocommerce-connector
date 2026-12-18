@@ -508,6 +508,8 @@ export type ReplacementOffer = {
 	exchange?: Record<string, { variant_id: number; label: string }[]> | null
 	/** The store's own reasons; a request must name one of them (D501). Absent when the store lists none. */
 	reasons?: string[] | null
+	/** What a return offers to pick from (D594): the store's list, or the engine's defaults. Absent where the store takes no returns. */
+	return_reasons?: string[] | null
 }
 
 export type ReplacementRequest = {
@@ -536,6 +538,12 @@ export type ReplacementRequest = {
 	difference_due_by?: string
 	item_received_at?: string
 	created_at: string
+	/** Where the request has got to (D594): requested, approved, rejected, received or refunded. Absent before GoCommerce D594. */
+	stage?: 'requested' | 'approved' | 'rejected' | 'received' | 'refunded'
+	/** When the store recorded a return's goods back (D594). */
+	returned_at?: string
+	/** What the store has refunded on the order since a return's goods came back (D594); absent while nothing has. */
+	return_refunded?: Money
 }
 
 /** The coupon an order earned for the buyer's next order (D492): a percentage (`value_bp`, 1000 is 10%) or an amount off. */

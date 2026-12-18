@@ -1152,6 +1152,15 @@ export function toReplacementRequest(r: ReplacementRequest) {
 		differenceStatus: r.difference_status || null,
 		differenceDueBy: r.difference_due_by ?? null,
 		itemReceivedAt: r.item_received_at ?? null,
+		/**
+		 * Where the request has got to (GoCommerce D594): requested, approved, rejected, received or
+		 * refunded. Read from `status` and `returned` on an engine that does not send it.
+		 */
+		stage: r.stage || (r.status === 'pending' ? 'requested' : r.status === 'approved' && r.return_id ? 'received' : r.status),
+		/** When the store recorded a return's goods back; null until then. */
+		returnedAt: r.returned_at ?? null,
+		/** What the store refunded on the order since the return came back, in major units; null while nothing has. */
+		returnRefunded: r.return_refunded ? toMajor(r.return_refunded) : null,
 		createdAt: r.created_at,
 	}
 }
@@ -1165,6 +1174,8 @@ export function toReplacementOffer(o: ReplacementOffer | null | undefined) {
 		maxPhotos: o.max_photos || 5,
 		/** The store's reasons; when not empty, a request names one of them (D501). */
 		reasons: arr(o.reasons) as string[],
+		/** What a return offers to pick from (D594): the store's list or the engine's defaults. Empty where the store takes no returns. */
+		returnReasons: arr(o.return_reasons) as string[],
 		requests: arr(o.requests).map(toReplacementRequest),
 		/** By `lineItems[].id`, what each line can be exchanged for. Empty when the store takes no exchanges (D383). */
 		exchange: Object.fromEntries(
