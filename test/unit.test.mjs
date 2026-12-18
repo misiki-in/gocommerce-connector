@@ -5143,6 +5143,60 @@ test('a paid order lists its downloads, and a link is minted with the key this b
 	}
 })
 
+// ---------------------------------------------------------------- the return offer on an order this browser placed (D335)
+
+test('a signed-in shopper opening an order this browser placed still gets its return offer', async () => {
+	// The engine's guest read (/api/orders/{n}?token=) never carries `replacement`: only the account's
+	// read does. A shopper who places an order on their phone and opens it there later, signed in,
+	// was read through the kept token and so never saw "Request a return" (Suyaki, 18 Dec 2026).
+	const kept = { gocommerce_orders: JSON.stringify([{ number: 'GC-7', token: 'key-7', cartId: 'c' }]), gocommerce_token: 'session-1' }
+	globalThis.window = {
+		location: { origin: 'http://storefront.test', hostname: 'storefront.test' },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const order = {
+		id: 7, number: 'GC-7', status: 'delivered', payment_status: 'paid', payment_provider: 'cod', currency: 'INR',
+		subtotal: { amount_minor: 49900, currency: 'INR' }, total: { amount_minor: 49900, currency: 'INR' },
+		email: 'a@example.com', lines: [], fulfillments: [], address: {}, created_at: '', updated_at: '',
+	}
+	const offer = { open_until: '2026-12-25T10:00:00Z', photo_required: true, replacement_only: false, max_photos: 5,
+		requests: [], reasons: ['Damaged'], return_reasons: ['Damaged'] }
+	const run = async (account) => {
+		const asked = []
+		const svc = new m.OrderService(async (url, init) => {
+			const u = new URL(url)
+			asked.push(`${u.pathname} auth=${new Headers(init?.headers).get('authorization') ?? ''}`)
+			if (u.pathname === '/x/identity/me/orders/GC-7') return account()
+			if (u.pathname.startsWith('/x/')) return Response.json({ error: { code: 'not_found', message: 'no' } }, { status: 404 })
+			return Response.json({ data: order })
+		})
+		return { asked, read: await svc.getOrder('GC-7') }
+	}
+	try {
+		const mine = await run(() => Response.json({ data: { ...order, replacement: offer } }))
+		assert.equal(mine.read.replacement?.openUntil, '2026-12-25T10:00:00Z', mine.asked.join('\n'))
+		assert.equal(mine.read.replacement?.photoRequired, true)
+		assert.ok(mine.asked.includes('/x/identity/me/orders/GC-7 auth=Bearer session-1'), mine.asked.join('\n'))
+
+		// An order this account does not hold (another shopper signed in on the same browser): the
+		// token's copy, as before, with no offer.
+		const theirs = await run(() => Response.json({ error: { code: 'not_found', message: 'order not found' } }, { status: 404 }))
+		assert.equal(theirs.read.orderNo, 'GC-7')
+		assert.equal(theirs.read.replacement ?? null, null)
+
+		// Signed out: the account is not asked at all.
+		delete kept.gocommerce_token
+		const guest = await run(() => assert.fail('a signed-out read must not ask the account'))
+		assert.equal(guest.read.orderNo, 'GC-7')
+		assert.ok(!guest.asked.some((a) => a.startsWith('/x/identity/')), guest.asked.join('\n'))
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+	}
+})
+
 // ---------------------------------------------------------------- only the published layouts are asked for (GoCommerce #367)
 
 test('a layout the theme does not list is not asked for, and a preview still is', async () => {
