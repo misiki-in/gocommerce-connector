@@ -220,6 +220,9 @@ export class StoreService extends BaseService {
 						},
 					}
 				: {}),
+			// Who the seller is, published with the address (D600), for a theme's footer.
+			...(profile?.legal_name ? { businessLegalName: profile.legal_name } : {}),
+			...(profile?.tax_id ? { businessTaxId: profile.tax_id } : {}),
 			...(profile?.map_location ? { mapLocation: profile.map_location } : {}),
 			...(profile?.opening_hours?.length ? { openingHours: profile.opening_hours } : {}),
 			// The home page's head, as the owner wrote it on Store settings. Into the
