@@ -140,6 +140,32 @@ test('nulls from the engine become arrays, so a card can read variants[0]', () =
 	assert.equal(p.price, 0)
 })
 
+test('a weight is read in the unit the merchant saved it in, not always grams (D592)', () => {
+	// The engine renders the stored grams in the variant's unit; the number and the unit are both that.
+	const of = (over) => m.toProduct(product({ variants: [variant(over)] }))
+	const ml = of({ weight_grams: 500, weight_unit: 'ml', weight: '500 ml' })
+	assert.equal(ml.variants[0].weight, 500)
+	assert.equal(ml.variants[0].weightUnit, 'ml')
+	assert.equal(ml.weightUnit, 'ml', 'the product record reads its lead variant the same way')
+	const litre = of({ weight_grams: 1500, weight_unit: 'l', weight: '1.5 L' })
+	assert.equal(litre.variants[0].weight, 1.5)
+	assert.equal(litre.variants[0].weightUnit, 'L', 'a litre is written L, as on the bottle')
+	assert.equal(litre.weight, 1.5)
+	const kg = of({ weight_grams: 2000, weight_unit: 'kg', weight: '2 kg' })
+	assert.equal(kg.variants[0].weight, 2)
+	assert.equal(kg.variants[0].weightUnit, 'kg')
+	const g = of({ weight_grams: 250, weight_unit: 'g', weight: '250 g' })
+	assert.equal(g.variants[0].weight, 250)
+	assert.equal(g.variants[0].weightUnit, 'g')
+	// An engine from before the unit was carried sends grams alone, and grams they stay.
+	const old = of({ weight_grams: 750 })
+	assert.equal(old.variants[0].weight, 750)
+	assert.equal(old.variants[0].weightUnit, 'g')
+	const none = of({})
+	assert.equal(none.variants[0].weight, null)
+	assert.equal(none.variants[0].weightUnit, null)
+})
+
 test('an untracked variant is never "managed", so it is never out of stock', () => {
 	const v = m.toProduct(product({ variants: [variant({ track_inventory: false, available: 0 })] })).variants[0]
 	assert.equal(v.manageInventory, false)
