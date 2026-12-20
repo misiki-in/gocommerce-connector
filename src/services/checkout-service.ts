@@ -146,7 +146,7 @@ export class CheckoutService extends BaseService {
 	/**
 	 * The storefront's generic redirect flow, which it reaches through the code
 	 * `PAYPAL`. paymentMethodService puts the store's first hosted-page gateway
-	 * — PayPal, Adyen, Paddle, Lemon Squeezy, Creem, Hyperswitch or RevenueCat —
+	 * — any in REDIRECT_GATEWAYS: PayPal, PayU, Adyen, Paddle and the rest —
 	 * under that code, with its own name and a neutral icon, because this is the
 	 * one storefront flow that sends a shopper to a URL and back. The shopper
 	 * returns to the success page; the gateway's webhook tells the engine the
@@ -535,7 +535,23 @@ function inModal(payment: { kind: string; client_data?: Record<string, any> | nu
 }
 
 /** The engine's gateways that take payment on their own hosted page. */
-export const REDIRECT_GATEWAYS = new Set(['paypal', 'adyen', 'paddle', 'lemonsqueezy', 'creem', 'hyperswitch', 'revenuecat', 'paystack', 'flutterwave'])
+export const REDIRECT_GATEWAYS = new Set([
+	'paypal',
+	'adyen',
+	'paddle',
+	'lemonsqueezy',
+	'creem',
+	'hyperswitch',
+	'revenuecat',
+	'paystack',
+	'flutterwave',
+	'payu',
+	'ccavenue',
+	'instamojo',
+	'paytm',
+	'clover',
+	// Not phonepe yet: kitcommerce-core sends the code PHONEPE to checkoutPhonepe, which refuses it.
+])
 
 /**
  * Whether the Cashfree session last opened here is a sandbox one. The storefront
