@@ -2752,6 +2752,12 @@ test('quantity pricing crosses as ranges in major units (D566)', () => {
 	assert.deepEqual(m.toProduct(product()).quantityPrices, [])
 })
 
+test('a variant left out of quantity pricing crosses as quantityPriced false (D608)', () => {
+	assert.equal(m.toProduct(product()).variants[0].quantityPriced, true)
+	const off = m.toProduct(product({ variants: [{ ...product().variants[0], metadata: { quantity_pricing_off: true } }] }))
+	assert.equal(off.variants[0].quantityPriced, false)
+})
+
 test('the size chart crosses padded, and anything else is no chart (D329)', () => {
 	const p = m.toProduct(product({ size_chart: { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: ' M ', values: ['102'] }, { size: '', values: ['1', '2'] }] } }))
 	assert.deepEqual(p.sizeChart, { unit: 'cm', columns: ['Chest', 'Length'], rows: [{ size: 'M', values: ['102', ''] }] })

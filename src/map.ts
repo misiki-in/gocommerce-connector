@@ -216,6 +216,8 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		shipsFrom: v.ships_from || null,
 		/** This variant's own minimum order quantity, over its units alone (D592); 1 is no minimum. */
 		minQuantity: minQuantityOf(v.metadata?.min_quantity),
+		/** Whether the product's quantityPrices price this variant (D608); false keeps its own price at any quantity. */
+		quantityPriced: v.metadata?.quantity_pricing_off !== true,
 		active: v.active,
 		...weightOf(v),
 		length: v.dimensions?.length_mm ?? null,
