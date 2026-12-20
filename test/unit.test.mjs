@@ -6067,6 +6067,9 @@ test('Max chat is on with what the store set, and only plain text and real conta
 		email: 'hi@shop.example',
 	})
 	assert.deepEqual(of({ welcome: '<img src=x onerror=alert(1)>', whatsapp: 'javascript:alert(1)', email: 'a@b' }), { active: true })
+	assert.deepEqual(of({ bot: 'mx_abc123' }), { active: true, bot: 'mx_abc123' })
+	assert.deepEqual(of({ bot: '' }), { active: true })
+	assert.deepEqual(of({ bot: '"><script>' }), { active: true })
 })
 
 test('an order carries the store’s name for its payment method, and keeps the code (D415)', () => {

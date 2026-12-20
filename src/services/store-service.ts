@@ -479,15 +479,17 @@ export function maxChat(plugins: Map<string, { settings?: Record<string, unknown
 	whatsapp?: string
 	phone?: string
 	email?: string
+	bot?: string
 } {
 	if (!plugins.has('max-chat')) return { active: false }
 	const s = plugins.get('max-chat')?.settings ?? {}
 	const text = (k: string) => String(s[k] ?? '').replace(/\s+/g, ' ').trim()
-	const out: { active: boolean; welcome?: string; whatsapp?: string; phone?: string; email?: string } = { active: true }
+	const out: { active: boolean; welcome?: string; whatsapp?: string; phone?: string; email?: string; bot?: string } = { active: true }
 	const welcome = text('welcome')
 	if (welcome && welcome.length <= 200 && !/[<>]/.test(welcome)) out.welcome = welcome
 	for (const k of ['whatsapp', 'phone'] as const) if (/^\+?[0-9][0-9 ()-]{5,18}$/.test(text(k))) out[k] = text(k)
 	if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text('email'))) out.email = text('email')
+	if (/^[A-Za-z0-9_-]{4,64}$/.test(text('bot'))) out.bot = text('bot')
 	return out
 }
 
