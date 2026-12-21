@@ -1057,6 +1057,33 @@ test('Paystack and Flutterwave are offered as hosted-page gateways', async () =>
 		],
 	)
 })
+test('the engine’s Indian hosted-page gateways are offered, not dropped', async () => {
+	// A store with PayU switched on saw only cash on delivery: PayU and the other
+	// Indian gateways answer `redirect` like PayPal, but were missing from the set.
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const codes = ['payu', 'ccavenue', 'instamojo', 'paytm', 'clover']
+	const svc = new m.PaymentMethodService(async () =>
+		Response.json({
+			data: {
+				methods: [{ code: 'cod', name: 'Cash on delivery' }, ...codes.map((code) => ({ code, name: code })), { code: 'whatsapp', name: 'Pay on WhatsApp' }],
+				currency: 'INR',
+			},
+		}),
+	)
+	const { data } = await svc.list({})
+	assert.deepEqual(
+		data.map((x) => [x.code, x.engineCode, x.redirects]),
+		[
+			['COD', 'cod', undefined],
+			['PAYPAL', 'payu', undefined],
+			['CCAVENUE', 'ccavenue', true],
+			['INSTAMOJO', 'instamojo', true],
+			['PAYTM', 'paytm', true],
+			['CLOVER', 'clover', true],
+		],
+	)
+})
 test('the engine’s PayPal rides the storefront’s redirect flow', async () => {
 	m.clearStoreCache()
 	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
