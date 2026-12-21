@@ -942,6 +942,8 @@ test('reading an order on a gateway with a check asks it while the order is unpa
 		assert.deepEqual(r.seen, [GET, 'POST /x/payments-flutterwave/transactions/ref%2F1/verify', FILES])
 		r = await run('cashfree', 'pending', 'pending')
 		assert.deepEqual(r.seen, [GET, 'POST /x/payments-cashfree/orders/ref%2F1/verify', FILES])
+		r = await run('phonepe', 'pending', 'pending')
+		assert.deepEqual(r.seen, [GET, 'POST /x/payments-phonepe/orders/ref%2F1/verify', FILES])
 		r = await run('paypal', 'pending', 'pending')
 		assert.deepEqual(r.seen, [GET, 'POST /x/payments-paypal/orders/ref%2F1/capture', FILES])
 		r = await run('paystack', 'pending', 500)
@@ -4955,6 +4957,53 @@ test('checkoutCashfree answers in the names the storefront reads, with the store
 		assert.deepEqual(await svc.captureCashfreePayment({ order_no: 'GC-5' }), { order_no: 'GC-5', status: 'processing' }, 'never paid on its own say-so')
 	} finally {
 		leaveBrowser()
+	}
+})
+
+test('PhonePe is offered on a rupee store, and checkoutPhonepe answers with its PayPage', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const methods = (currency) => async () =>
+		Response.json({ data: { methods: [{ code: 'cod', name: 'Cash on delivery' }, { code: 'payu', name: 'PayU' }, { code: 'phonepe', name: 'PhonePe' }], currency } })
+	m.clearStoreCache()
+	const { data } = await new m.PaymentMethodService(methods('INR')).list({})
+	assert.deepEqual(
+		data.map((x) => [x.code, x.engineCode, x.redirects]),
+		[
+			['COD', 'cod', undefined],
+			['PAYPAL', 'payu', undefined],
+			['PHONEPE', 'phonepe', true],
+		],
+	)
+	m.clearStoreCache()
+	const dollars = await new m.PaymentMethodService(methods('USD')).list({})
+	assert.ok(!dollars.data.some((x) => x.engineCode === 'phonepe'), 'the engine would refuse it only after creating the order')
+	m.clearStoreCache()
+
+	quoteBrowser(withPhone)
+	const bodies = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (path === '/api/checkout/phonepe') {
+			bodies.push(JSON.parse(init.body))
+			return Response.json({
+				data: {
+					order: { ...cashfreeOrder, payment_provider: 'phonepe' },
+					payment: { kind: 'redirect', provider: 'phonepe', reference: 'GC-5-ab12', client_data: { url: 'https://mercury.phonepe.test/pay/1', merchant_order_id: 'GC-5-ab12', environment: 'sandbox' } },
+				},
+			})
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const pp = await svc.checkoutPhonepe({ cartId: 'cart_q', email: 'asha@example.com', phone: '', origin: 'https://shop.test/' })
+		assert.deepEqual(pp, { redirectUrl: 'https://mercury.phonepe.test/pay/1', redirect_url: 'https://mercury.phonepe.test/pay/1', order_no: 'GC-5' })
+		assert.equal(bodies[0].return_url, 'https://shop.test/checkout/success?cart_id=cart_q')
+		await assert.rejects(svc.checkoutPhonepe({ cartId: 'cart_q' }), { status: 400 })
+		assert.equal(bodies.length, 1, 'no order is placed without a page to come back to')
+	} finally {
+		leaveBrowser()
+		m.BaseService.setCredentials({ apiUrl: undefined })
 	}
 })
 

@@ -15,8 +15,8 @@ import { cashfreeIsTest, REDIRECT_GATEWAYS } from './checkout-service'
  * and gets a neutral card icon, never a PayPal mark. Stripe is not offered, since its
  * engine gateway is a Payment Element this storefront does not mount. Each method left off is reported once, and every one stays reachable
  * through `checkoutService.checkout(code)` for a storefront that drives its own.
- * Cashfree takes only rupees, and the engine would find that out after creating
- * the order, so it is offered only on a rupee store. It has no icon of its own
+ * Cashfree and PhonePe take only rupees, and the engine would find that out after creating
+ * the order, so they are offered only on a rupee store. It has no icon of its own
  * here, so it gets the neutral card one.
  *
  * Part-paid cash on delivery (D297) is `COD_PARTIAL`, with `advance`, `minTotal` and `refundNote`.
@@ -41,7 +41,7 @@ export class PaymentMethodService extends BaseService {
 		const methods = options.methods ?? []
 		const redirect = methods.find((m) => REDIRECT_GATEWAYS.has(m.code))?.code
 		const drive = (code: string) => {
-			if (code === 'cashfree' && options.currency !== 'INR') return undefined
+			if ((code === 'cashfree' || code === 'phonepe') && options.currency !== 'INR') return undefined
 			if (DRIVABLE[code]) return DRIVABLE[code]
 			if (code === redirect) return { code: 'PAYPAL', img: '/payment/card.svg' }
 			return REDIRECT_GATEWAYS.has(code) ? { code: code.toUpperCase(), img: '/payment/card.svg' } : undefined

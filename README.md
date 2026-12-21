@@ -257,7 +257,7 @@ Each of these is a real gap, listed so nobody has to find it in production.
   modal match engine gateways directly, and so does Cashfree's on a rupee store,
   under a neutral card icon. The storefront's redirect flow (which it
   reaches by the code `PAYPAL`) carries the store's first hosted-page gateway —
-  PayPal, Adyen, Paddle, Lemon Squeezy, Creem, Hyperswitch, RevenueCat, Paystack, Flutterwave, PayU, CCAvenue, Instamojo, Paytm or Clover (PhonePe not yet) — under that
+  PayPal, Adyen, Paddle, Lemon Squeezy, Creem, Hyperswitch, RevenueCat, Paystack, Flutterwave, PayU, CCAvenue, Instamojo, Paytm, Clover or PhonePe (rupee stores only) — under that
   gateway's own name and a neutral card icon. Any further one gets its own code and
   `redirects: true`, which needs `@misiki/kitcommerce-core` 0.1.60 or later to reach
   its page. GoCommerce's Stripe is a Payment Element (a
@@ -265,7 +265,7 @@ Each of these is a real gap, listed so nobody has to find it in production.
   reported once in the console, and every one is reachable through
   `checkoutService.checkout(code)` for a storefront that drives its own payment
   UI. Payment is confirmed by the gateway's webhook to the engine; the order
-  shows `paymentStatus` once it lands. Reading a Paystack, Flutterwave, Cashfree or PayPal
+  shows `paymentStatus` once it lands. Reading a Paystack, Flutterwave, Cashfree, PhonePe or PayPal
   order this browser placed also asks the gateway while it is unpaid, since their
   webhooks are set up by hand and can be missing.
 - **Filters on an older engine.** Listing filters and their counts (tags,

@@ -131,8 +131,8 @@ export class CheckoutService extends BaseService {
 
 	// The family's other gateway flows. GoCommerce's Stripe is a Payment
 	// Element (a client secret, not a hosted page) — `checkout('stripe')` returns
-	// that secret for a storefront that mounts the element. PhonePe and Affirm are
-	// not engine gateways at all. paymentMethodService never offers these codes,
+	// that secret for a storefront that mounts the element. Affirm is not an
+	// engine gateway at all. paymentMethodService never offers these codes,
 	// so they are reached only by a storefront that hard-codes one.
 	async checkoutStripe(): Promise<never> {
 		throw unsupported(
@@ -239,8 +239,21 @@ export class CheckoutService extends BaseService {
 		throw new GoCommerceError('The payment for the advance did not open. Please try again.', 502)
 	}
 
-	async checkoutPhonepe(): Promise<never> {
-		throw unsupported('checkoutPhonepe', 'the engine has no PhonePe gateway')
+	/**
+	 * PhonePe's PayPage, a hosted-page gateway like PayPal's. kitcommerce-core sends
+	 * the code `PHONEPE` here rather than through `checkout(engineCode)`, and reads
+	 * `redirectUrl`. The engine needs a page to send the shopper back to, and adds
+	 * `merchant_order_id` to it; the webhook tells the engine the order is paid,
+	 * and reading the order back from this browser asks PhonePe too.
+	 */
+	async checkoutPhonepe({ cartId, origin }: { cartId?: string; email?: string; phone?: string; origin?: string } = {}) {
+		// The engine would create the order, reserving its stock, and only then refuse it.
+		if (!origin) throw new GoCommerceError('The PhonePe page did not open. Please try again.', 400)
+		const id = cartId || storedCartId() || ''
+		const result = await this.place('phonepe', id, { return_url: successUrl(origin, id) })
+		const url = result.payment.client_data?.url
+		if (!url) throw new GoCommerceError('The payment page did not open. Please try again.', 502)
+		return { redirectUrl: url, redirect_url: url, order_no: result.order.number }
 	}
 	async createAffirmPayOrder(): Promise<never> {
 		throw unsupported('createAffirmPayOrder', 'the engine has no Affirm gateway')
@@ -550,7 +563,8 @@ export const REDIRECT_GATEWAYS = new Set([
 	'instamojo',
 	'paytm',
 	'clover',
-	// Not phonepe yet: kitcommerce-core sends the code PHONEPE to checkoutPhonepe, which refuses it.
+	// kitcommerce-core sends the code PHONEPE to checkoutPhonepe, which places it the same way.
+	'phonepe',
 ])
 
 /**

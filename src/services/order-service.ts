@@ -17,6 +17,7 @@ const VERIFY: Record<string, (reference: string) => string> = {
 	paystack: (r) => `/x/payments-paystack/transactions/${r}/verify`,
 	flutterwave: (r) => `/x/payments-flutterwave/transactions/${r}/verify`,
 	cashfree: (r) => `/x/payments-cashfree/orders/${r}/verify`,
+	phonepe: (r) => `/x/payments-phonepe/orders/${r}/verify`,
 	paypal: (r) => `/x/payments-paypal/orders/${r}/capture`,
 }
 
