@@ -36,6 +36,13 @@ engine's routes start with `/api` too.
 
 ### The engine
 
+This version needs the engine release named in `package.json`'s
+`gocommerce.engine` (`">=1.2.351"` today), or newer. npm does not check it, so
+check it before deploying a storefront: `node scripts/engine-range.mjs v1.2.351`
+exits 1 when that engine is too old. 1.2.351 is the first release after
+v1.2.350; the returns-only, legal-name and per-variant quantity-pricing fields
+this version reads are on the engine's master but not in v1.2.350.
+
 Start it with the modules the storefront has screens for. The flags go before
 `serve`; the engine ignores any that come after it.
 
@@ -314,12 +321,16 @@ GOCOMMERCE_TEST_DB=postgres://…/the-stores-database npm test
 `GOCOMMERCE_TEST_DB` lets the b2b suite mark its test accounts' emails
 confirmed — the engine confirms one only from a link it mails — and without it
 those tests skip. Use a throwaway store. The suites skip, loudly, when there is
-no engine. CI runs them against GoCommerce's `main` on every push and nightly,
+no engine. CI runs them against GoCommerce's `master` and its latest release on every push and nightly,
 along with the route-coverage check.
 
 ## Releasing
 
-Bump `version` in `package.json` and push it to `main`. The Publish workflow
+Bump `version` in `package.json`, and raise `gocommerce.engine` to the first
+engine release that has every route and field the new version reads, then push
+it to `main`. CI's live suite runs against the engine's master and against its
+latest release; the release run fails when that release is older than
+`gocommerce.engine`. The Publish workflow
 sees a version npm does not have yet, builds, tests, publishes it with
 provenance, and creates the matching `v<version>` tag and GitHub release. It
 needs an `NPM_TOKEN` secret in the repository's `npm-publish` environment, able

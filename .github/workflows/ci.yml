@@ -44,13 +44,26 @@ jobs:
             echo ok=false >> "$GITHUB_OUTPUT"
           fi
 
-  # The same package against a real engine: GoCommerce's main, on PostgreSQL,
-  # with every storefront module this connector speaks to. Not a mock — a mock
-  # of the engine would test the translation against an idea of the engine.
+  # The same package against a real engine, on PostgreSQL, with every
+  # storefront module this connector speaks to. Not a mock — a mock of the
+  # engine would test the translation against an idea of the engine.
+  #
+  # Twice: against the engine's master, which says the next engine release
+  # will not break this connector, and against the latest engine release,
+  # which says this connector works with what stores run (test D in the
+  # engine's docs/packages-and-freeze.md). The release run first holds the
+  # release against package.json's gocommerce.engine: a connector that needs
+  # a newer engine than the latest release must not reach a storefront yet,
+  # so that run fails, saying so, instead of failing on a missing route.
   live:
     needs: engine-access
     if: needs.engine-access.outputs.ok == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [master, release]
+    name: live (engine ${{ matrix.engine }})
     services:
       postgres:
         image: postgres:18-alpine
@@ -71,12 +84,29 @@ jobs:
       GOCOMMERCE_TEST_DB: postgres://gocommerce:gocommerce@127.0.0.1:5432/gocommerce
     steps:
       - uses: actions/checkout@v4
+      - name: pick the engine
+        id: engine
+        env:
+          TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
+        run: |
+          if [ "${{ matrix.engine }}" = master ]; then echo ref=master >> "$GITHUB_OUTPUT"; exit 0; fi
+          tag=$(git ls-remote --tags --refs --sort=-v:refname "https://x-access-token:${TOKEN}@github.com/itswadesh/gocommerce" 'v*' \
+            | head -n 1 | sed 's|.*refs/tags/||')
+          if [ -z "$tag" ]; then echo "::error::no engine release tag found"; exit 1; fi
+          echo ref="$tag" >> "$GITHUB_OUTPUT"
+          echo "### Engine $tag (latest release); connector needs $(node scripts/engine-range.mjs)" >> "$GITHUB_STEP_SUMMARY"
+          if ! node scripts/engine-range.mjs "$tag"; then
+            echo "::error::the latest engine release, $tag, is older than this connector's gocommerce.engine ($(node scripts/engine-range.mjs)). Release the engine first, or lower the field if the connector does not need the newer engine."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           repository: itswadesh/gocommerce
-          ref: master
+          ref: ${{ steps.engine.outputs.ref }}
           path: engine
           token: ${{ secrets.ENGINE_READ_TOKEN }}
+      - name: record the engine
+        run: echo "Live suite against engine ${{ steps.engine.outputs.ref }} ($(git -C engine rev-parse --short HEAD)); connector $(node -p "require('./package.json').version") needs $(node scripts/engine-range.mjs)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-go@v5
         with:
           go-version-file: engine/go.mod
@@ -84,6 +114,7 @@ jobs:
       # A route the engine gained is a capability the connector does not have yet.
       # A warning: stores can miss a route on purpose, and failing here also skipped the live tests.
       - name: every shopper-facing engine route is reached
+        if: matrix.engine == 'master'
         continue-on-error: true
         run: node scripts/route-coverage.mjs engine
       - name: build the engine
