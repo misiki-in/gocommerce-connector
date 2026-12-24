@@ -264,17 +264,27 @@ Each of these is a real gap, listed so nobody has to find it in production.
   modal match engine gateways directly, and so does Cashfree's on a rupee store,
   under a neutral card icon. The storefront's redirect flow (which it
   reaches by the code `PAYPAL`) carries the store's first hosted-page gateway —
-  PayPal, Adyen, Paddle, Lemon Squeezy, Creem, Hyperswitch, RevenueCat, Paystack, Flutterwave, PayU, CCAvenue, Instamojo, Paytm, Clover or PhonePe (rupee stores only) — under that
+  PayPal, Adyen, Paddle, Lemon Squeezy, Creem, Hyperswitch, RevenueCat, Paystack, Flutterwave, PayU, CCAvenue, Instamojo, Paytm, Clover, PhonePe (rupee stores only),
+  Mollie, Square, Authorize.Net, Checkout.com, Mercado Pago, Xendit, Easebuzz, Tap, PayTabs,
+  Klarna, Afterpay, Affirm, Zip, Tabby, Tamara or Simpl — under that
   gateway's own name and a neutral card icon. Any further one gets its own code and
   `redirects: true`, which needs `@misiki/kitcommerce-core` 0.1.60 or later to reach
-  its page. GoCommerce's Stripe is a Payment Element (a
-  client secret), which this storefront does not mount. Every method left off is
+  its page; Klarna and Afterpay are `KLARNA_CHECKOUT` and `AFTERPAY_CHECKOUT`, since core sends
+  its own `KLARNA` and `AFTERPAY` to Stripe. An engine that names a method's `kind` in
+  `GET /api/checkout` is believed over that list, so a new hosted-page gateway needs no release
+  here. In the browser the methods are asked for the shopper's cart and address, uncached, so an
+  engine that knows a gateway's limits leaves out one the basket cannot use. GoCommerce's Stripe
+  and Braintree are forms on the storefront's own page (`checkoutBraintree` answers the Drop-in's
+  client token, `chargeBraintree` charges the nonce), which a storefront mounts itself. Every method left off is
   reported once in the console, and every one is reachable through
   `checkoutService.checkout(code)` for a storefront that drives its own payment
   UI. Payment is confirmed by the gateway's webhook to the engine; the order
-  shows `paymentStatus` once it lands. Reading a Paystack, Flutterwave, Cashfree, PhonePe or PayPal
+  shows `paymentStatus` once it lands. Reading a Paystack, Flutterwave, Cashfree, PhonePe, PayPal,
+  Mollie, Square, Authorize.Net, Checkout.com, Mercado Pago, Xendit, Tap, Tabby, Tamara or Simpl
   order this browser placed also asks the gateway while it is unpaid, since their
-  webhooks are set up by hand and can be missing.
+  webhooks are set up by hand and can be missing; for Klarna, Afterpay, Affirm and Zip the same
+  read completes the payment the shopper approved. The route is the engine's `verify_url` when
+  its checkout names one, else the package's own, by the checkout's reference.
 - **Filters on an older engine.** Listing filters and their counts (tags,
   vendor, product type, category attributes, price) need an engine that counts
   them (`GET /api/products?facets=1`, D130). Against an older one the filter

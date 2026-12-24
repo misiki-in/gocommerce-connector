@@ -1,4 +1,4 @@
-import type { Cart, CheckoutQuote, CheckoutResult, DeliverySlotOffer } from '../engine'
+import type { Cart, CheckoutOptions, CheckoutQuote, CheckoutResult, DeliverySlotOffer } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { pinQuery, toCheckoutQuote, toCheckoutResult, toEngineAddress, withSlotLabel } from '../map'
 import { minorToMajor, toMinor } from '../money'
@@ -6,6 +6,7 @@ import {
 	cartExtras,
 	landingAttribution,
 	metaBrowser,
+	notePayment,
 	placedOrderByReference,
 	rememberOrder,
 	saveCartExtras,
@@ -57,7 +58,17 @@ export class CheckoutService extends BaseService {
 		const quote = await this.data<{
 			rates: { rate_id: number; name: string; price: { amount_minor: number; currency: string } }[] | null
 			currency: string
-		}>('/api/checkout/rates', { query: { cart: id, country, state: ship?.state ? String(ship.state) : undefined, postcode: ship?.zip ? String(ship.zip).trim() : undefined, ...pinQuery(ship) } })
+		}>('/api/checkout/rates', {
+			query: {
+				cart: id,
+				country,
+				state: ship?.state ? String(ship.state) : undefined,
+				postcode: ship?.zip ? String(ship.zip).trim() : undefined,
+				// A carrier's live rate is priced by city as well as PIN code; an engine without live rates ignores it.
+				city: ship?.city ? String(ship.city).trim() : undefined,
+				...pinQuery(ship),
+			},
+		})
 		return {
 			data: (quote.rates ?? []).map((r) => ({
 				id: String(r.rate_id),
@@ -305,12 +316,50 @@ export class CheckoutService extends BaseService {
 		return toCheckoutResult(result)
 	}
 
-	/** Every payment method the engine has switched on, by engine code and name — drivable here or not. */
-	async listMethods() {
-		const options = await this.data<{ methods: { code: string; name: string }[] | null; currency: string }>(
-			'/api/checkout',
-		)
+	/**
+	 * Every payment method the engine has switched on, by engine code and name — drivable here or not.
+	 * With a cart (the browser's own by default) the engine is told the basket and the delivery
+	 * address, so it leaves out a method whose gateway would refuse them, such as a pay-later plan
+	 * outside its order limits. Asked fresh each time: the answer belongs to that cart, now.
+	 */
+	async listMethods({ cartId }: { cartId?: string } = {}) {
+		const options = await methodsFor((path, req) => this.data(path, req), cartId || storedCartId())
 		return { methods: options.methods ?? [], currency: options.currency }
+	}
+
+	/**
+	 * Braintree's Drop-in (it has no hosted page): the engine places the order and answers the
+	 * Drop-in's client token and the reference its charge route takes. The storefront mounts the
+	 * Drop-in with `clientToken`, then hands the nonce it gets to `chargeBraintree`.
+	 */
+	async checkoutBraintree({ cartId }: { cartId?: string } = {}) {
+		const result = await this.place('braintree', cartId)
+		const data = result.payment.client_data ?? {}
+		if (result.payment.kind !== 'client_action' || !data.client_token || !result.payment.reference) {
+			throw new GoCommerceError('The card form did not open. Please try again.', 502)
+		}
+		return {
+			order_no: result.order.number,
+			orderNo: result.order.number,
+			clientToken: data.client_token,
+			reference: result.payment.reference,
+			mode: data.mode ?? null,
+		}
+	}
+
+	/**
+	 * Charges the card the shopper entered in Braintree's Drop-in. The engine charges the order's
+	 * total and records it from Braintree's own answer; a declined card is a 402 whose message says
+	 * why. Sent to the route by its path, not the absolute `charge_url` in the intent, so the call
+	 * goes through this connector's engine address with the store's header, as every other does.
+	 */
+	async chargeBraintree({ reference, nonce }: { reference: string; nonce: string }) {
+		if (!reference || !nonce) throw new GoCommerceError('Enter your card details to pay.', 400)
+		const out = await this.data<{ order: string; payment_status: string }>(
+			`/x/payments-braintree/charges/${encodeURIComponent(reference)}`,
+			{ method: 'POST', body: { payment_method_nonce: nonce } },
+		)
+		return { orderNo: out.order, order_no: out.order, paymentStatus: out.payment_status }
 	}
 
 	/**
@@ -328,7 +377,7 @@ export class CheckoutService extends BaseService {
 		const kept = id ? cartExtras(id) : {}
 		if (!id || !(kept.shippingAddress || kept.pickup) || kept.attempt?.placed) return null
 		const { extras, email, address, currency } = await this.storedCheckout(id)
-		const code = method.toLowerCase() === 'paypal' ? await this.redirectGateway() : method.toLowerCase()
+		const code = method.toLowerCase() === 'paypal' ? await this.redirectGateway() : engineCodeOf(method)
 		try {
 			const fields = {
 				cart: id,
@@ -425,7 +474,7 @@ export class CheckoutService extends BaseService {
 
 	private async redirectGateway(): Promise<string | undefined> {
 		const { methods } = await this.listMethods()
-		return methods.find((m) => REDIRECT_GATEWAYS.has(m.code))?.code
+		return methods.find(redirects)?.code
 	}
 
 	/**
@@ -517,6 +566,8 @@ export class CheckoutService extends BaseService {
 				token: result.order.access_token,
 				cartId: id,
 				reference: result.payment.client_data?.razorpay_order_id ?? result.payment.reference,
+				provider: result.payment.provider || code,
+				...verifyPath(result.payment.client_data?.verify_url),
 			})
 			// A signed-in shopper's order joins their account. The engine never
 			// links an order by email, so this call is the only way it appears
@@ -528,6 +579,14 @@ export class CheckoutService extends BaseService {
 					auth: true,
 				}).catch(() => undefined)
 			}
+		} else if (result.payment.reference) {
+			// A replay answers no token, and a gateway that reopens a payment may answer a new one: the
+			// return page must ask about the payment the shopper was just sent to.
+			notePayment(result.order.number, {
+				reference: result.payment.client_data?.razorpay_order_id ?? result.payment.reference,
+				provider: result.payment.provider || code,
+				...verifyPath(result.payment.client_data?.verify_url),
+			})
 		}
 		const reopenable = inModal(result.payment)
 		saveCartExtras(id, { attempt: reopenable ? { key, body: `${code}:${serialised}`, placed: sent } : null })
@@ -547,7 +606,12 @@ function inModal(payment: { kind: string; client_data?: Record<string, any> | nu
 	return payment.kind === 'client_action' || (payment.kind === 'redirect' && !!payment.client_data?.razorpay_order_id)
 }
 
-/** The engine's gateways that take payment on their own hosted page. */
+/**
+ * The engine's gateways that take payment on their own hosted page: their checkout answers
+ * `kind: 'redirect'` with the page's address (read from each ext/payments-* package's Initiate).
+ * An engine that names a method's kind in GET /api/checkout is believed over this list (see
+ * `redirects`), so a gateway added there later needs no change here.
+ */
 export const REDIRECT_GATEWAYS = new Set([
 	'paypal',
 	'adyen',
@@ -565,7 +629,129 @@ export const REDIRECT_GATEWAYS = new Set([
 	'clover',
 	// kitcommerce-core sends the code PHONEPE to checkoutPhonepe, which places it the same way.
 	'phonepe',
+	'mollie',
+	'square',
+	'authorizenet',
+	'checkoutcom',
+	'mercadopago',
+	'xendit',
+	'easebuzz',
+	'tap',
+	'paytabs',
+	'klarna',
+	'afterpay',
+	'affirm',
+	'zip',
+	'tabby',
+	'tamara',
+	'simpl',
 ])
+
+/**
+ * Methods that never take the redirect flow, whatever the engine calls their answer: cash and the
+ * shop's own methods, the gateways with a modal of their own here (Razorpay, Cashfree), and those a
+ * storefront mounts on its own page (Stripe's Checkout, Braintree's Drop-in, Helcim's form).
+ */
+const OWN_FLOW = new Set(['cod', 'cod_partial', 'upi', 'pay_at_shop', 'razorpay', 'cashfree', 'stripe', 'braintree', 'helcim'])
+
+/**
+ * Whether a method from GET /api/checkout is a hosted-page gateway: the engine's own word when it
+ * gives one (`kind`, as its checkout answers), else the list above.
+ */
+export function redirects(m: { code: string; kind?: string }): boolean {
+	if (OWN_FLOW.has(m.code)) return false
+	return m.kind ? m.kind === 'redirect' : REDIRECT_GATEWAYS.has(m.code)
+}
+
+/**
+ * The codes kitcommerce-core's PaymentModule sends down a flow of its own before it looks at
+ * `redirects` (its Stripe, Affirm and direct pay-later branches, and the modals). A hosted-page
+ * gateway whose upper-cased code is one of them is listed as `<CODE>_CHECKOUT` instead, or core
+ * would send the engine's Klarna to Stripe.
+ */
+const CORE_CODES = new Set([
+	'KLARNA',
+	'AFTERPAY',
+	'AFTERPAY_CLEARPAY',
+	'STRIPE',
+	'APPLE_PAY',
+	'APPLEPAY',
+	'STRIPE_APPLE_PAY',
+	'AFFIRMPAY',
+	'AFFIRM_PAY',
+	'KLARNA_PAY',
+	'AFTERPAY_PAY',
+	'SNAP_PAY',
+	'SHOP_PAY',
+	'PROGRESSIVE_PAY',
+	'RAZORPAY',
+	'CASHFREE',
+	'COD',
+	'PAYPAL',
+])
+const CLEAR = '_CHECKOUT'
+
+/** The storefront's code for a hosted-page gateway. */
+export const storefrontCode = (engineCode: string): string => {
+	const up = engineCode.toUpperCase()
+	return CORE_CODES.has(up) ? up + CLEAR : up
+}
+
+/** The engine's code for a storefront code, which the quote asks by. */
+export const engineCodeOf = (code: string): string => {
+	const up = code.toUpperCase()
+	const base = up.endsWith(CLEAR) ? up.slice(0, -CLEAR.length) : ''
+	return (CORE_CODES.has(base) ? base : up).toLowerCase()
+}
+
+type Methods = Omit<CheckoutOptions, 'methods'> & { methods: CheckoutOptions['methods'] | null }
+type Ask = (path: string, req?: { query?: Record<string, string | undefined> }) => Promise<unknown>
+
+/**
+ * What GET /api/checkout is told so the engine can leave out a method this basket or address
+ * cannot use: the cart, and the delivery address's country, state and PIN code. An engine that
+ * does not filter ignores them. No cart, nothing.
+ */
+export function methodsQuery(cartId: string | null | undefined) {
+	if (!cartId) return undefined
+	const ship = cartExtras(cartId).shippingAddress
+	const country = String(ship?.countryCode || ship?.country || '').toUpperCase()
+	return {
+		cart: cartId,
+		country: country || undefined,
+		state: ship?.state ? String(ship.state) : undefined,
+		postcode: ship?.zip ? String(ship.zip).trim() : undefined,
+	}
+}
+
+/**
+ * The payment methods for a cart, asked for that cart. A cart the engine cannot find (gone, or
+ * another store's) is answered with the store's methods, as before it took a cart at all.
+ */
+export async function methodsFor(ask: Ask, cartId: string | null | undefined): Promise<Methods> {
+	const query = methodsQuery(cartId)
+	if (!query) return (await ask('/api/checkout')) as Methods
+	try {
+		return (await ask('/api/checkout', { query })) as Methods
+	} catch (err) {
+		if (err instanceof GoCommerceError && (err.status === 404 || err.status === 400)) return (await ask('/api/checkout')) as Methods
+		throw err
+	}
+}
+
+/**
+ * The return page's check, when the engine names it in the checkout's answer (`verify_url`). Only
+ * an engine module's own route is kept, as a path, so it is asked through this connector's address.
+ */
+function verifyPath(url: string | undefined): { verify?: string } {
+	if (!url) return {}
+	try {
+		const u = new URL(url, 'http://engine.invalid')
+		return u.pathname.startsWith('/x/') ? { verify: u.pathname + u.search } : {}
+	} catch {
+		return {}
+	}
+}
 
 /**
  * Whether the Cashfree session last opened here is a sandbox one. The storefront

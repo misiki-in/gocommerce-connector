@@ -324,7 +324,11 @@ export const forgetCartExtras = (cartId: string): void => removeLocal(extrasKey(
 
 // ---------------------------------------------------------------- orders
 
-type PlacedOrder = { number: string; token: string; cartId: string; reference?: string }
+/**
+ * `reference` is the gateway's payment the shopper was sent to, `provider` the engine's code for
+ * its gateway, and `verify` the route the engine named for the return page to ask about it.
+ */
+type PlacedOrder = { number: string; token: string; cartId: string; reference?: string; provider?: string; verify?: string }
 
 const ORDERS = 'gocommerce_orders'
 
@@ -342,6 +346,13 @@ export function rememberOrder(o: PlacedOrder): void {
 }
 
 export const placedOrder = (number: string): PlacedOrder | undefined => placedOrders().find((p) => p.number === number)
+
+/** Points a kept order at the payment its latest checkout answered, keeping its token. */
+export function notePayment(number: string, payment: Pick<PlacedOrder, 'reference' | 'provider' | 'verify'>): void {
+	const kept = placedOrder(number)
+	if (!kept || (kept.reference === payment.reference && kept.provider === payment.provider && kept.verify === payment.verify)) return
+	rememberOrder({ number: kept.number, token: kept.token, cartId: kept.cartId, ...payment })
+}
 
 export const placedOrderForCart = (cartId: string): PlacedOrder | undefined =>
 	placedOrders().find((p) => p.cartId === cartId)

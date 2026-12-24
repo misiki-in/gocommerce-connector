@@ -6683,3 +6683,248 @@ test('an engine version is held against the minimum', async () => {
 	assert.throws(() => parseEngineRange(undefined), /gocommerce\.engine/)
 })
 
+
+// ------------------------------------------------------- the engine's newer gateways
+
+const NEW_REDIRECTS = ['mollie', 'square', 'authorizenet', 'checkoutcom', 'mercadopago', 'xendit', 'easebuzz', 'tap', 'paytabs', 'klarna', 'afterpay', 'affirm', 'zip', 'tabby', 'tamara', 'simpl']
+
+test('every hosted-page gateway the engine added is offered, under a code core sends to the redirect flow', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const methods = [{ code: 'cod', name: 'Cash on delivery' }, ...NEW_REDIRECTS.map((code) => ({ code, name: code })), { code: 'braintree', name: 'Braintree' }, { code: 'helcim', name: 'Helcim' }]
+	const { data } = await new m.PaymentMethodService(async () => Response.json({ data: { methods, currency: 'USD' } })).list({})
+	const byEngine = Object.fromEntries(data.map((x) => [x.engineCode, x]))
+	assert.equal(byEngine.mollie.code, 'PAYPAL', 'the first still takes the storefront’s own PAYPAL flow')
+	for (const code of NEW_REDIRECTS.slice(1)) {
+		assert.ok(byEngine[code], `${code} is offered`)
+		assert.equal(byEngine[code].redirects, true, `${code} goes to its hosted page`)
+		assert.equal(byEngine[code].img, '/payment/card.svg')
+	}
+	assert.equal(byEngine.klarna.code, 'KLARNA_CHECKOUT', 'core’s KLARNA is its Stripe flow')
+	assert.equal(byEngine.afterpay.code, 'AFTERPAY_CHECKOUT', 'core’s AFTERPAY is its Stripe flow')
+	assert.equal(byEngine.tabby.code, 'TABBY')
+	assert.ok(!byEngine.braintree && !byEngine.helcim, 'a card form on the page is no redirect')
+})
+
+test('the engine’s word on a method’s kind is believed over the connector’s list', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const methods = [
+		{ code: 'cod', name: 'Cash on delivery', kind: 'none' },
+		{ code: 'payu', name: 'PayU', kind: 'redirect' },
+		{ code: 'newpay', name: 'Newpay', kind: 'redirect' },
+		{ code: 'mollie', name: 'Mollie', kind: 'client_action' },
+		{ code: 'braintree', name: 'Braintree', kind: 'client_action' },
+		{ code: 'stripe', name: 'Stripe', kind: 'redirect' },
+	]
+	const { data } = await new m.PaymentMethodService(async () => Response.json({ data: { methods, currency: 'USD' } })).list({})
+	assert.deepEqual(
+		data.map((x) => [x.code, x.engineCode, x.redirects]),
+		[
+			['COD', 'cod', undefined],
+			['PAYPAL', 'payu', undefined],
+			['NEWPAY', 'newpay', true],
+		],
+		'a gateway the connector has never heard of needs no change here; one that answers in the page is not sent away',
+	)
+	assert.equal(m.storefrontCode('klarna'), 'KLARNA_CHECKOUT')
+	assert.equal(m.engineCodeOf('KLARNA_CHECKOUT'), 'klarna')
+	assert.equal(m.engineCodeOf('MOLLIE'), 'mollie')
+	assert.equal(m.engineCodeOf('TAMARA_CHECKOUT'), 'tamara_checkout', 'only core’s own codes are renamed')
+})
+
+test('payment methods are asked for the cart and its address, every time, and the store’s list stands in for a cart the engine has not got', async () => {
+	quoteBrowser(shopper)
+	const asked = []
+	let gone = false
+	const engine = async (url) => {
+		const u = new URL(String(url))
+		asked.push(Object.fromEntries(u.searchParams))
+		if (gone && u.searchParams.get('cart')) return Response.json({ error: { code: 'not_found', message: 'no such cart' } }, { status: 404 })
+		return Response.json({ data: { methods: [{ code: 'cod', name: 'Cash on delivery' }, { code: 'afterpay', name: 'Afterpay' }], currency: 'INR' } })
+	}
+	try {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+		m.clearStoreCache()
+		const svc = new m.PaymentMethodService(engine)
+		await svc.list({})
+		await svc.list({})
+		const want = { cart: 'cart_q', country: 'IN', state: 'Maharashtra', postcode: '411001' }
+		assert.deepEqual(asked, [want, want], 'not cached across carts or address changes')
+
+		const checkout = new m.CheckoutService(engine)
+		assert.deepEqual((await checkout.listMethods()).methods.map((x) => x.code), ['cod', 'afterpay'])
+		assert.deepEqual(asked[2], want)
+
+		gone = true
+		asked.length = 0
+		const { data } = await svc.list({})
+		assert.deepEqual(asked, [want, {}], 'asked again without the cart')
+		assert.deepEqual(data.map((x) => x.engineCode), ['cod', 'afterpay'])
+	} finally {
+		leaveBrowser()
+	}
+})
+
+test('delivery rates name the city for a carrier’s live rate, and a renamed method is quoted by its engine code', async () => {
+	quoteBrowser(shopper)
+	const asked = []
+	const quotes = []
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (u.pathname === '/api/checkout/rates') {
+			asked.push(Object.fromEntries(u.searchParams))
+			return Response.json({ data: { rates: [{ rate_id: -3, name: 'Courier', price: inr(9900) }], currency: 'INR' } })
+		}
+		if (u.pathname === '/api/checkout/quote') {
+			quotes.push(JSON.parse(init.body))
+			return Response.json({ data: { subtotal: inr(1000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: false, payment_fee: inr(0), total: inr(1000) } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+		const rates = await svc.getShippingRates({ cartId: 'cart_q' })
+		assert.deepEqual(asked[0], { cart: 'cart_q', country: 'IN', state: 'Maharashtra', postcode: '411001', city: 'Pune' })
+		assert.equal(rates.data[0].id, '-3', 'a live rate’s id is the engine’s, negative and all')
+
+		await svc.getQuote({ method: 'KLARNA_CHECKOUT' })
+		await svc.getQuote({ method: 'TABBY' })
+		assert.deepEqual(quotes.map((q) => q.method), ['klarna', 'tabby'])
+		assert.equal(quotes[0].postcode, '411001')
+		assert.ok(!('city' in quotes[0]), 'the quote’s body takes no city: the engine refuses a field it does not know')
+	} finally {
+		leaveBrowser()
+	}
+})
+
+test('the return page asks each new gateway about its payment by the checkout’s reference', async () => {
+	const kept = {}
+	const keep = (o) => (kept.gocommerce_orders = JSON.stringify([{ number: 'GC-1', token: 't', cartId: 'c', reference: 'ref/1', ...o }]))
+	let search = ''
+	globalThis.window = {
+		location: { origin: 'http://storefront.test', hostname: 'storefront.test', get search() { return search } },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem() {}, removeItem() {} },
+	}
+	globalThis.document = { cookie: '' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+	const order = {
+		id: 1, number: 'GC-1', status: 'pending', currency: 'USD',
+		subtotal: { amount_minor: 1000, currency: 'USD' }, total: { amount_minor: 1000, currency: 'USD' },
+		email: 'a@example.com', lines: [], fulfillments: [], address: {}, created_at: '', updated_at: '',
+	}
+	const asks = async (provider) => {
+		const seen = []
+		const svc = new m.OrderService(async (url, init) => {
+			if (init.method === 'POST') {
+				seen.push(url.replace('http://engine.test', ''))
+				return Response.json({ data: { order: 'GC-1', payment_status: 'pending' } })
+			}
+			return Response.json({ data: { ...order, payment_provider: provider, payment_status: 'pending' } })
+		})
+		await svc.getOrder('GC-1')
+		return seen
+	}
+	const routes = {
+		mollie: '/x/payments-mollie/payments/ref%2F1/verify',
+		square: '/x/payments-square/orders/ref%2F1/verify',
+		authorizenet: '/x/payments-authorizenet/payments/ref%2F1/verify',
+		checkoutcom: '/x/payments-checkoutcom/sessions/ref%2F1/verify',
+		mercadopago: '/x/payments-mercadopago/preferences/ref%2F1/verify',
+		xendit: '/x/payments-xendit/invoices/ref%2F1/verify',
+		tap: '/x/payments-tap/charges/ref%2F1/verify',
+		tabby: '/x/payments-tabby/payments/ref%2F1/verify',
+		tamara: '/x/payments-tamara/orders/ref%2F1/verify',
+		simpl: '/x/payments-simpl/transactions/ref%2F1/verify',
+		klarna: '/x/payments-klarna/sessions/ref%2F1/complete',
+		afterpay: '/x/payments-afterpay/checkouts/ref%2F1/complete',
+		affirm: '/x/payments-affirm/checkouts/ref%2F1/complete',
+		zip: '/x/payments-zip/checkouts/ref%2F1/complete',
+	}
+	try {
+		keep({})
+		for (const [provider, route] of Object.entries(routes)) assert.deepEqual(await asks(provider), [route], provider)
+		assert.deepEqual(await asks('easebuzz'), [], 'Easebuzz posts the shopper back to the engine, which checks it there')
+		assert.deepEqual(await asks('paytabs'), [], 'and so does PayTabs')
+
+		search = '?cart_id=c&orderToken=ref%2F1&status=CANCELLED'
+		assert.deepEqual(await asks('afterpay'), ['/x/payments-afterpay/checkouts/ref%2F1/complete?status=CANCELLED'], 'a shopper who backed out is not captured')
+		search = '?orderToken=other&status=CANCELLED'
+		assert.deepEqual(await asks('afterpay'), [routes.afterpay], 'another checkout’s status is not passed on')
+
+		keep({ provider: 'newpay', verify: '/x/payments-newpay/sessions/abc/verify?store=s1' })
+		assert.deepEqual(await asks('newpay'), ['/x/payments-newpay/sessions/abc/verify?store=s1'], 'the route the engine named is followed')
+		assert.deepEqual(await asks('mollie'), [routes.mollie], 'not once the order has moved to another gateway')
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+	}
+})
+
+test('a checkout keeps its gateway and the route the engine names, and a replay points the order at its latest payment', async () => {
+	quoteBrowser(shopper)
+	const order = { id: 9, number: 'GC-9', status: 'pending', payment_status: 'pending', payment_provider: 'mollie', currency: 'INR', total: inr(1000), address: {}, created_at: '', updated_at: '' }
+	let answer
+	const svc = new m.CheckoutService(async (url) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (path === '/api/checkout/mollie') return Response.json({ data: answer })
+		return Response.json({ data: [] })
+	})
+	try {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+		answer = { order: { ...order, access_token: 'tok' }, payment: { kind: 'redirect', provider: 'mollie', reference: 'tr_1', client_data: { url: 'https://mollie.test/1', verify_url: 'https://engine.test/x/payments-mollie/payments/tr_1/verify?store=s1' } } }
+		const placed = await svc.checkout('mollie', { cartId: 'cart_q', returnUrl: 'https://shop.test/checkout/success?cart_id=cart_q' })
+		assert.equal(placed.payment.redirectUrl, 'https://mollie.test/1')
+		const kept = () => JSON.parse(globalThis.window.localStorage.getItem('gocommerce_orders'))[0]
+		assert.deepEqual(kept(), { number: 'GC-9', token: 'tok', cartId: 'cart_q', reference: 'tr_1', provider: 'mollie', verify: '/x/payments-mollie/payments/tr_1/verify?store=s1' })
+
+		answer = { order, payment: { kind: 'redirect', provider: 'mollie', reference: 'tr_2', client_data: { url: 'https://mollie.test/2' } } }
+		await svc.checkout('mollie', { cartId: 'cart_q', returnUrl: 'https://shop.test/checkout/success?cart_id=cart_q' })
+		assert.deepEqual(kept(), { number: 'GC-9', token: 'tok', cartId: 'cart_q', reference: 'tr_2', provider: 'mollie' }, 'the token stays; the payment is the new one')
+
+		answer = { order: { ...order, number: 'GC-10', access_token: 't2' }, payment: { kind: 'redirect', provider: 'mollie', reference: 'tr_3', client_data: { url: 'https://evil.test/x', verify_url: 'https://evil.test/steal' } } }
+		await svc.checkout('mollie', { cartId: 'cart_q' })
+		assert.equal(kept().verify, undefined, 'only an engine module’s own route is kept')
+	} finally {
+		leaveBrowser()
+	}
+})
+
+test('Braintree: checkout answers the Drop-in’s token, and the nonce is charged through the engine’s route', async () => {
+	quoteBrowser(shopper)
+	const charged = []
+	let decline = false
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (u.pathname === '/api/checkout/braintree') {
+			return Response.json({
+				data: {
+					order: { id: 4, number: 'GC-4', access_token: 'tok', status: 'pending', payment_status: 'pending', payment_provider: 'braintree', currency: 'INR', total: inr(1000), address: {}, created_at: '', updated_at: '' },
+					payment: { kind: 'client_action', provider: 'braintree', reference: 'bt_ref', client_data: { client_token: 'ctok', charge_url: 'https://engine.test/x/payments-braintree/charges/bt_ref?store=s1', mode: 'sandbox' } },
+				},
+			})
+		}
+		if (u.pathname.startsWith('/x/payments-braintree/charges/')) {
+			charged.push({ path: u.pathname, body: JSON.parse(init.body), method: init.method })
+			if (decline) return Response.json({ error: { code: 'payment_declined', message: 'Braintree did not take the payment: declined' } }, { status: 402 })
+			return Response.json({ data: { order: 'GC-4', payment_status: 'paid' } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		m.BaseService.setCredentials({ apiUrl: 'http://engine.test' })
+		const bt = await svc.checkoutBraintree({ cartId: 'cart_q' })
+		assert.deepEqual(bt, { order_no: 'GC-4', orderNo: 'GC-4', clientToken: 'ctok', reference: 'bt_ref', mode: 'sandbox' })
+		assert.deepEqual(await svc.chargeBraintree({ reference: 'bt_ref', nonce: 'fake-nonce' }), { orderNo: 'GC-4', order_no: 'GC-4', paymentStatus: 'paid' })
+		assert.deepEqual(charged[0], { path: '/x/payments-braintree/charges/bt_ref', body: { payment_method_nonce: 'fake-nonce' }, method: 'POST' })
+		decline = true
+		await assert.rejects(svc.chargeBraintree({ reference: 'bt_ref', nonce: 'n2' }), { status: 402, message: /declined/ })
+		await assert.rejects(svc.chargeBraintree({ reference: 'bt_ref', nonce: '' }), { status: 400 })
+		assert.equal(charged.length, 2, 'no charge is asked for without a nonce')
+	} finally {
+		leaveBrowser()
+	}
+})
