@@ -1,7 +1,8 @@
 import { toMajor } from '../money'
 import { BaseService } from './base.service'
 import { StoreFacts } from './facts'
-import { cashfreeIsTest, REDIRECT_GATEWAYS } from './checkout-service'
+import { storedCartId } from '../browser'
+import { cashfreeIsTest, methodsFor, redirects, storefrontCode } from './checkout-service'
 
 /**
  * The engine's payment methods this storefront can actually drive.
@@ -18,6 +19,12 @@ import { cashfreeIsTest, REDIRECT_GATEWAYS } from './checkout-service'
  * Cashfree and PhonePe take only rupees, and the engine would find that out after creating
  * the order, so they are offered only on a rupee store. It has no icon of its own
  * here, so it gets the neutral card one.
+ *
+ * Which gateways redirect is the engine's word where it gives one (`redirects`), else the
+ * connector's list. A gateway whose code kitcommerce-core already sends down another flow (its
+ * Stripe branch takes `KLARNA` and `AFTERPAY`) is listed as `<CODE>_CHECKOUT` (`storefrontCode`).
+ * In the browser the list is asked for the shopper's cart and address, uncached, so the engine
+ * can leave out a pay-later plan the basket is outside the limits of.
  *
  * Part-paid cash on delivery (D297) is `COD_PARTIAL`, with `advance`, `minTotal` and `refundNote`.
  * Its flow is `checkoutService.checkoutCodPartial`, which hands back the Razorpay or Cashfree
@@ -36,16 +43,18 @@ const reported = new Set<string>()
 export class PaymentMethodService extends BaseService {
 	private readonly facts = new StoreFacts(this._fetch)
 
-	async list(_args: Record<string, unknown> = {}) {
-		const options = await this.facts.checkoutOptions()
+	async list({ cartId }: { cartId?: string } = {}) {
+		const cart = cartId || storedCartId()
+		const options = cart ? await methodsFor((path, req) => this.data(path, req), cart) : await this.facts.checkoutOptions()
 		const methods = options.methods ?? []
-		const redirect = methods.find((m) => REDIRECT_GATEWAYS.has(m.code))?.code
+		const redirect = methods.find(redirects)?.code
 		const drive = (code: string) => {
 			if ((code === 'cashfree' || code === 'phonepe') && options.currency !== 'INR') return undefined
 			if (DRIVABLE[code]) return DRIVABLE[code]
 			if (code === redirect) return { code: 'PAYPAL', img: '/payment/card.svg' }
-			return REDIRECT_GATEWAYS.has(code) ? { code: code.toUpperCase(), img: '/payment/card.svg' } : undefined
+			return redirects(entry(code)) ? { code: storefrontCode(code), img: '/payment/card.svg' } : undefined
 		}
+		const entry = (code: string) => methods.find((x) => x.code === code) ?? { code }
 		const data = methods
 			.filter((m) => {
 				if (drive(m.code)) return true
@@ -74,7 +83,7 @@ export class PaymentMethodService extends BaseService {
 				if (m.advance) {
 					Object.assign(method, { advance: toMajor(m.advance), minTotal: toMajor(m.min_total), refundNote: m.refund_note ?? '' })
 				}
-				if (REDIRECT_GATEWAYS.has(m.code) && m.code !== redirect) Object.assign(method, { redirects: true })
+				if (redirects(m) && m.code !== redirect) Object.assign(method, { redirects: true })
 				// A getter, not a value: see cashfreeIsTest.
 				if (m.code === 'cashfree') Object.defineProperty(method, 'isTest', { get: cashfreeIsTest, enumerable: true })
 				return method

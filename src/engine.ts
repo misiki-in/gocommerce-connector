@@ -601,7 +601,20 @@ export type CheckoutOptions = {
 	 * `fee` is what choosing the method adds to the order (D165); absent, it adds nothing. `advance`,
 	 * `min_total` (twice the advance) and `refund_note` are on `cod_partial` alone (D297).
 	 */
-	methods: { code: string; name: string; fee?: Money; advance?: Money; min_total?: Money; refund_note?: string }[]
+	methods: {
+		code: string
+		name: string
+		fee?: Money
+		advance?: Money
+		min_total?: Money
+		refund_note?: string
+		delivery_only?: boolean
+		/**
+		 * What the method's checkout answers (PaymentIntent's kind), from an engine that names it.
+		 * The connector reads `redirect` as a hosted-page gateway; without it, its own list decides.
+		 */
+		kind?: PaymentIntent['kind']
+	}[]
 	currency: string
 }
 
