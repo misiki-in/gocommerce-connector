@@ -6651,3 +6651,35 @@ test('newsTickerOf: one notice per line, escaped', () => {
 	assert.equal(t.html, 'Sale today · New stock &lt;b&gt;in&lt;/b&gt;')
 })
 
+// gocommerce.engine in package.json names the oldest engine release this
+// version works with (scripts/engine-range.mjs). A storefront deploy and the
+// live suite's release run read it, so it has to be there and parse.
+test('package.json names the oldest engine it needs', async () => {
+	const { engineRange, parseEngineRange } = await import('../scripts/engine-range.mjs')
+	const range = engineRange()
+	assert.match(range, /^>=\d+\.\d+\.\d+$/, 'gocommerce.engine reads ">=MAJOR.MINOR.PATCH"')
+	const [major] = parseEngineRange(range)
+	assert.ok(major >= 1, 'the engine has been 1.x since its first release')
+	// Exported so a deploy check can resolve it from node_modules.
+	const { createRequire } = await import('node:module')
+	const pkg = createRequire(import.meta.url)('@misiki/gocommerce-connector/package.json')
+	assert.equal(pkg.gocommerce.engine, range)
+})
+
+test('an engine version is held against the minimum', async () => {
+	const { engineSatisfies, parseEngineRange } = await import('../scripts/engine-range.mjs')
+	const range = '>=1.2.351'
+	assert.equal(engineSatisfies('1.2.351', range), true)
+	assert.equal(engineSatisfies('v1.2.351', range), true, 'a release tag reads like its version')
+	assert.equal(engineSatisfies('1.2.400', range), true)
+	assert.equal(engineSatisfies('1.3.0', range), true)
+	assert.equal(engineSatisfies('2.0.0', range), true)
+	assert.equal(engineSatisfies('1.2.350', range), false)
+	assert.equal(engineSatisfies('1.1.999', range), false)
+	assert.equal(engineSatisfies('0.9.0', range), false)
+	assert.equal(engineSatisfies('master', range), false, 'a branch is not a version')
+	assert.equal(engineSatisfies('', range), false)
+	assert.throws(() => parseEngineRange('^1.2.0'), /gocommerce\.engine/)
+	assert.throws(() => parseEngineRange(undefined), /gocommerce\.engine/)
+})
+
