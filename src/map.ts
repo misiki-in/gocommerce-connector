@@ -145,6 +145,17 @@ function minQuantityOf(raw: unknown): number {
 }
 
 /**
+ * A pack's own minimum, or null when it has none. Unlike a product's, 1 is a
+ * real answer here: the nearest minimum set replaces the farther ones, so a
+ * box with a minimum of 1 sells alone while singles go in fives.
+ */
+function setMinOf(raw: unknown): number | null {
+	if (raw === null || raw === undefined || raw === '') return null
+	const n = Number(raw)
+	return Number.isInteger(n) && n >= 1 ? n : null
+}
+
+/**
  * A variant's weight as the merchant entered it (D592): `{ weight: 1.5, weightUnit: 'L' }` for a
  * 1.5 litre bottle, not 1500 grams. The engine renders the stored grams in the variant's unit
  * ("500 ml", "1.5 L", "2 kg"), so the number and the unit are read off that and no conversion
@@ -248,6 +259,8 @@ function toPack(k: VariantPack) {
 		sku: k.sku ?? null,
 		available: k.available,
 		inStock: k.in_stock,
+		/** The pack's own minimum, in packs, or null when it has none. */
+		minQuantity: setMinOf(k.min_quantity),
 	}
 }
 
@@ -611,6 +624,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		packId: l.pack_id ? str(l.pack_id) : null,
 		packName: l.pack_name || null,
 		packUnits: l.pack_units ?? null,
+		/** The pack's own minimum, in packs, or null when it has none. It replaces variantMinQuantity and minQuantity for this line. */
+		packMinQuantity: setMinOf(l.pack_min_quantity),
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,

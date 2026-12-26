@@ -78,6 +78,8 @@ export type VariantPack = {
 	sku?: string
 	available: number
 	in_stock: boolean
+	/** The pack's own minimum, in packs; null or absent when it has none, and absent from engines before it existed. */
+	min_quantity?: number | null
 }
 
 export type ProductOption = {
@@ -192,6 +194,8 @@ export type CartLine = {
 	pack_id?: number
 	pack_name?: string
 	pack_units?: number
+	/** The pack's own minimum, in packs, on a line bought by the pack; absent when it has none. It replaces the variant's and the product's. */
+	pack_min_quantity?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */

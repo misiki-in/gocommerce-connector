@@ -6419,10 +6419,23 @@ test('a variant carries its boxes and cartons, and none while the switch is off 
 	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', available: 3, in_stock: true }
 	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, available: 0, in_stock: false }] }), product(), false)
 	assert.deepEqual(v.packs, [
-		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true },
-		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false },
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true, minQuantity: null },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false, minQuantity: null },
 	])
 	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
+})
+
+test("a pack carries its own minimum in packs, null when it has none or the engine is older", () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, available: 3, in_stock: true }
+	const packs = m.toVariant(variant({ packs: [{ ...pack, min_quantity: 4 }, { ...pack, id: 6, min_quantity: 1 }, { ...pack, id: 7, min_quantity: null }, { ...pack, id: 8 }] }), product(), false).packs
+	assert.deepEqual(packs.map((k) => k.minQuantity), [4, 1, null, null])
+})
+
+test("a pack line carries the pack's minimum; a single line and an older engine's say null", () => {
+	assert.equal(m.toCartLine(cartLine({ quantity: 4, pack_id: 5, pack_units: 12, pack_min_quantity: 4 })).packMinQuantity, 4)
+	assert.equal(m.toCartLine(cartLine({ quantity: 1, pack_id: 5, pack_units: 12, pack_min_quantity: 1 })).packMinQuantity, 1)
+	assert.equal(m.toCartLine(cartLine({ quantity: 2, pack_id: 5, pack_units: 12 })).packMinQuantity, null)
+	assert.equal(m.toCartLine(cartLine()).packMinQuantity, null)
 })
 
 test('a pack line in the bag and on the order says its pack and units; a single line says none (D485)', () => {
