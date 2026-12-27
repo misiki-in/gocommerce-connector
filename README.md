@@ -295,9 +295,18 @@ Each of these is a real gap, listed so nobody has to find it in production.
 
 The engine holds a cart's lines and email; the address, phone, delivery choice
 and coupon are sent with the checkout request, so they are kept in the
-shopper's `localStorage` until then. So is the account session token (the
-engine's identity module is bearer-only), each order's access token, and the
-wishlist token. Nothing about a shopper is ever held in module scope: the
+shopper's `localStorage` until then. So is each order's access token, and the
+wishlist token.
+
+The account session token is not kept by the browser when the storefront's
+server proxies the engine (`PUBLIC_GOCOMMERCE_PROXY_PATH`) and keeps the
+session itself. The engine's identity module is bearer-only, so such a proxy
+takes the token out of every sign-in answer, sets it as an HttpOnly cookie, and
+attaches it as `Authorization: Bearer` to each request that carries the
+`X-Session-Cookie: 1` header this connector sends in place of the token. The
+browser keeps only the `me` cookie, which names the shopper and holds no
+credential. A sign-in answer that still carries the token (no proxy, or one
+that keeps nothing) is kept in `localStorage` as before. Nothing about a shopper is ever held in module scope: the
 storefront renders some services from a server singleton shared by every
 request.
 
