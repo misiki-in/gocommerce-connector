@@ -6701,3 +6701,50 @@ test('an engine version is held against the minimum', async () => {
 	assert.throws(() => parseEngineRange(undefined), /gocommerce\.engine/)
 })
 
+
+test('a shopper downloads their own data and closes their own account, confirmed by password or code', async () => {
+	quoteBrowser({})
+	try {
+		globalThis.window.localStorage.setItem('gocommerce_token', 'tok')
+		const calls = []
+		let answer = { data: { orders: 2, carts: 1, modules: ['identity'] } }
+		let status = 200
+		const users = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			calls.push({ path, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined, auth: String(init.headers.Authorization) })
+			if (path === '/x/identity/me/export') return Response.json({ data: { account: { email: 'asha@example.com' }, orders: [], modules: {} } })
+			if (path === '/x/identity/me/close/code') return Response.json({ data: { expires_in_minutes: 10, phone: '••••3210' } }, { status: 202 })
+			return Response.json(answer, { status })
+		})
+
+		const data = await users.exportMyData()
+		assert.equal(data.account.email, 'asha@example.com', 'the document is handed over as the engine wrote it')
+		assert.deepEqual([calls[0].path, calls[0].method], ['/x/identity/me/export', 'GET'])
+		assert.match(calls[0].auth, /^Bearer /)
+
+		assert.deepEqual(await users.requestDeleteCode(), { expiresInMinutes: 10, phone: '••••3210' })
+		assert.deepEqual([calls[1].path, calls[1].method], ['/x/identity/me/close/code', 'POST'])
+
+		// A refusal keeps the session and says why, with the orders still to ship.
+		status = 409
+		answer = { error: { code: 'orders_open', message: 'Ship or cancel GC-7 first', details: { orders: ['GC-7'] } } }
+		await assert.rejects(users.deleteUser({ password: 'pw' }), (err) => {
+			assert.equal(err.name, 'GoCommerceError')
+			assert.deepEqual([err.status, err.code, err.details?.orders], [409, 'orders_open', ['GC-7']])
+			return true
+		})
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok', 'a refused close keeps the session')
+
+		status = 200
+		answer = { data: { orders: 2, carts: 1, modules: ['identity'] } }
+		assert.deepEqual(await users.deleteUser({ code: ' 1234 ' }), { ordersAnonymised: 2 })
+		const close = calls.at(-1)
+		assert.deepEqual([close.path, close.method, close.body], ['/x/identity/me/close', 'POST', { code: '1234' }])
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), null, 'closing ends the session here')
+
+		assert.equal(m.toUser({ id: 1, email: '', email_verified: false, name: '', phone: '+91', has_password: false, created_at: '', updated_at: '' }).hasPassword, false)
+		assert.equal(m.toUser({ id: 1, email: 'a@b', email_verified: true, name: '', phone: '', created_at: '', updated_at: '' }).hasPassword, true, 'an older engine reads as a password account')
+	} finally {
+		leaveBrowser()
+	}
+})

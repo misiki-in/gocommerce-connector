@@ -218,6 +218,7 @@ what they do. These answer the engine's own shapes — numeric ids, money as
 | `variantService` | a product's variants, one variant, and the marketplace's offers on it |
 | `newsletterService` | subscribe and unsubscribe |
 | `userService` | `requestEmailVerification()`, `refreshSession()`, and `claimOrder({ number })` — files a guest order under the account, explicitly: never at sign-in, where a shared computer would file one person's orders under the next |
+| `userService` | `exportMyData()` — the shopper's own data as one JSON document; `deleteUser({ password })`, or `requestDeleteCode()` then `deleteUser({ code })` for an account without a password (`user.hasPassword`) — closes the account with the store's erasure, orders kept anonymised; 409 `orders_open` while an order is still to ship |
 | `menuService` | `listMenus()` and `getMenu(handle)` beyond the header and footer |
 | `wishlistService` | `setEmail()` for back-in-stock mail |
 

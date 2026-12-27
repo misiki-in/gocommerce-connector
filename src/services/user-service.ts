@@ -1,4 +1,4 @@
-import type { AuthResponse, Customer, Order, StoreCreditAccount } from '../engine'
+import type { AccountErasure, AuthResponse, CloseCode, Customer, Order, StoreCreditAccount } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toUser } from '../map'
 import { toMajor } from '../money'
@@ -190,8 +190,49 @@ export class UserService extends BaseService {
 		}
 	}
 
-	async deleteUser(): Promise<never> {
-		throw new NotSupportedError('UserService', 'deleteUser', 'an account is closed by the store, on request')
+	/**
+	 * Everything the store keeps about the signed-in shopper, as one JSON document: the account,
+	 * its addresses, its orders with their lines, reward points, store credit, and each module's
+	 * own part under `modules` (newsletter, WhatsApp consent, wishlists, reviews). Handed over as
+	 * the engine wrote it, snake_case and money in minor units, because it is a download for the
+	 * shopper to keep, not something a page draws. Five an hour per account; 429 past that.
+	 */
+	async exportMyData() {
+		return this.account<Record<string, unknown>>('/x/identity/me/export', { auth: true })
+	}
+
+	/**
+	 * Texts a code to confirm closing an account that has no password (one opened with a phone,
+	 * `user.hasPassword` false). `phone` is the number it went to, all but the last four masked.
+	 */
+	async requestDeleteCode() {
+		const r = await this.account<CloseCode>('/x/identity/me/close/code', { method: 'POST', auth: true })
+		return { expiresInMinutes: r.expires_in_minutes, phone: r.phone }
+	}
+
+	/**
+	 * Closes the signed-in shopper's account with the store's own erasure: the account, its
+	 * addresses and baskets go, and every order stays for the store's accounts without the name,
+	 * email, phone or street address. Confirmed with `password`, or `code` from
+	 * `requestDeleteCode()` for an account without one. The session ends here too.
+	 *
+	 * Refusals arrive as a GoCommerceError the page can show: 409 `orders_open` while an order is
+	 * still to be shipped (`details.orders` lists them), 409 `email_unverified` until the email is
+	 * confirmed, 422 `wrong_password` or `invalid_code`, 429 after too many tries.
+	 */
+	async deleteUser({ password, code }: { password?: string; code?: string } = {}) {
+		const r = await this.account<AccountErasure>('/x/identity/me/close', {
+			method: 'POST',
+			auth: true,
+			body: {
+				...(password ? { password: String(password) } : {}),
+				...(code ? { code: String(code).trim() } : {}),
+			},
+		})
+		endSession()
+		forgetCartId()
+		BaseService.accountCartSynced = false
+		return { ordersAnonymised: r.orders ?? 0 }
 	}
 
 	async checkEmail(): Promise<never> {
