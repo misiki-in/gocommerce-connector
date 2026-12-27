@@ -2,7 +2,7 @@ import type { Credentials } from '../config'
 import type { Envelope, Order } from '../engine'
 import { GoCommerceError } from '../errors'
 import { resolveRestLocally } from '../rest-guard'
-import { currentMe, placedOrder, rememberCartId, sessionHeaders, signedIn, storedCartId } from '../browser'
+import { SESSION_HEADER, currentMe, inBrowser, placedOrder, rememberCartId, sessionHeaders, signedIn, storedCartId } from '../browser'
 
 /** Whether this store hides prices from guests (D449), set from the store record. */
 let membersPrices = false
@@ -148,6 +148,9 @@ export class BaseService {
 			// as they were, with no extra preflight.
 			Object.assign(headers, sessionHeaders())
 		}
+		// Through the storefront's proxy, say this connector does without the token, so a proxy that
+		// keeps the session in an HttpOnly cookie takes it out of sign-in answers (browser.ts).
+		if (this.creds.proxyPath && inBrowser() && !headers[SESSION_HEADER]) headers[SESSION_HEADER] = '0'
 
 		const init: RequestInit = {
 			method: req.method ?? 'GET',

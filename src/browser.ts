@@ -97,9 +97,11 @@ export function readCookie(name: string): string | null {
 const TOKEN = 'gocommerce_token'
 
 /**
- * The header asking the storefront's proxy to attach the session it holds.
- * Same-origin, so it costs no preflight, and the proxy removes it before the
- * engine sees the request.
+ * The header a session-keeping proxy reads. Every browser call through the
+ * storefront's proxy carries it: `0` says this connector can do without the
+ * token (so the proxy may keep it out of sign-in answers), `1` asks the proxy
+ * to attach the session it holds. Same-origin, so it costs no preflight, and
+ * the proxy removes it before the engine sees the request.
  */
 export const SESSION_HEADER = 'X-Session-Cookie'
 
