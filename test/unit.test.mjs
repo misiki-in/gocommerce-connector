@@ -2728,6 +2728,26 @@ test('a product’s gallery carries its pictures, then its videos, and the thumb
 	assert.equal(onlyVideo.thumbnail, null, 'a video is never drawn as an <img>')
 })
 
+test('a colour’s video rides in its gallery, in the merchant’s order, and its thumbnail stays a picture', () => {
+	const rose = variant({
+		images: [
+			{ media_id: 5, url: 'https://cdn.example/rose.mp4', kind: 'video' },
+			{ media_id: 6, url: 'https://cdn.example/rose.jpg', kind: 'image' },
+		],
+		image: { media_id: 6, url: 'https://cdn.example/rose.jpg', kind: 'image' },
+	})
+	const v = m.toProduct(product({ variants: [rose] })).variants[0]
+	assert.deepEqual(v.images.split(','), ['https://cdn.example/rose.mp4', 'https://cdn.example/rose.jpg'])
+	assert.deepEqual(v.videos, ['https://cdn.example/rose.mp4'])
+	assert.equal(v.thumbnail, 'https://cdn.example/rose.jpg', 'a video is never drawn as an <img>')
+	assert.equal(v.img, 'https://cdn.example/rose.jpg')
+	const p = m.toProduct(product({ variants: [rose] }))
+	assert.ok(!p.imageList.includes('https://cdn.example/rose.mp4'), 'a card’s list is pictures only')
+	const still = m.toProduct(product()).variants[0]
+	assert.deepEqual(still.videos, [])
+	assert.deepEqual(still.images.split(','), ['https://cdn.example/v11.jpg'])
+})
+
 test('highlights, the free gift note and the sold count cross as the engine keeps them', () => {
 	const p = m.toProduct(product({ metadata: { highlights: ['Shockproof', '', 7, 'Slim'], free_gift: ' A screen guard ' }, sold_at_least: 45000 }))
 	assert.deepEqual(p.highlights, ['Shockproof', 'Slim'])
