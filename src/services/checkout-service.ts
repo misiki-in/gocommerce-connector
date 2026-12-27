@@ -9,7 +9,8 @@ import {
 	placedOrderByReference,
 	rememberOrder,
 	saveCartExtras,
-	sessionToken,
+	sessionHeaders,
+	signedIn,
 	storedCartId,
 } from '../browser'
 import { BaseService } from './base.service'
@@ -493,11 +494,10 @@ export class CheckoutService extends BaseService {
 		// A signed-in shopper's session goes along, so a store with guest checkout off
 		// (D340) takes their order; a guest sends none and that store answers
 		// 401 sign_in_required, thrown like any other refusal.
-		const session = sessionToken()
 		const result = await this.data<CheckoutResult>(`/api/checkout/${encodeURIComponent(code)}`, {
 			method: 'POST',
 			body: sent,
-			headers: { 'Idempotency-Key': key, ...(session ? { Authorization: `Bearer ${session}` } : {}) },
+			headers: { 'Idempotency-Key': key, ...sessionHeaders() },
 		}).catch((err: unknown) => {
 			if (keyAlreadyUsed(err)) {
 				throw new GoCommerceError('This order was already placed in another tab. Check that tab for its confirmation.', 400, err.code)
@@ -521,7 +521,7 @@ export class CheckoutService extends BaseService {
 			// A signed-in shopper's order joins their account. The engine never
 			// links an order by email, so this call is the only way it appears
 			// under "My orders".
-			if (sessionToken()) {
+			if (signedIn()) {
 				await this.engine('/x/identity/me/orders', {
 					method: 'POST',
 					body: { number: result.order.number, token: result.order.access_token },

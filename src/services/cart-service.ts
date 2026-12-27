@@ -8,7 +8,7 @@ import {
 	placedOrder,
 	rememberCartId,
 	saveCartExtras,
-	sessionToken,
+	signedIn,
 	storedCartId,
 	type StorefrontAddress,
 } from '../browser'
@@ -37,7 +37,7 @@ export class CartService extends BaseService {
 		let id = clean(cartId)
 		// The storefront's cart store loads the bag by its stored id, so this is where a
 		// signed-in shopper's bag becomes the account's (D403), once a page.
-		if (sessionToken() && !BaseService.accountCartSynced && (!id || id === storedCartId())) id = clean(await this.syncAccountCart())
+		if (signedIn() && !BaseService.accountCartSynced && (!id || id === storedCartId())) id = clean(await this.syncAccountCart())
 		if (!id) return emptyCart(await this.currency())
 		try {
 			return await this.present(await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}`))
@@ -536,7 +536,7 @@ export class CartService extends BaseService {
 	async reorder({ cartId, orderNumber, token }: { cartId?: string | null; orderNumber: string; token?: string | null }) {
 		const number = String(orderNumber).trim()
 		let key = token?.trim() || placedOrder(number)?.token
-		if (!key && sessionToken()) {
+		if (!key && signedIn()) {
 			key = (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
 		}
 		if (!key) throw new GoCommerceError('Open this order again to order it again.', 404, 'not_found')
@@ -595,7 +595,7 @@ export class CartService extends BaseService {
 		rememberCartId(cart.id)
 		// Signed in: the new bag joins the account's, which may already hold
 		// what was added on another device; the line goes into that one.
-		if (sessionToken()) return (await this.syncAccountCart()) ?? cart.id
+		if (signedIn()) return (await this.syncAccountCart()) ?? cart.id
 		return cart.id
 	}
 

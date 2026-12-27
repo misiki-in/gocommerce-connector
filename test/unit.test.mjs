@@ -6770,3 +6770,105 @@ test('a shopper downloads their own data and closes their own account, confirmed
 		leaveBrowser()
 	}
 })
+
+// A browser with a cookie jar that keeps what script may write, and localStorage, behind /backend.
+function sessionBrowser(kept = {}) {
+	const jar = new Map()
+	globalThis.window = {
+		location: { origin: 'https://shop.test', hostname: 'shop.test', protocol: 'https:' },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => (kept[k] = String(v)), removeItem: (k) => delete kept[k] },
+	}
+	globalThis.document = {
+		get cookie() {
+			return [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
+		},
+		set cookie(line) {
+			const [pair, ...attrs] = line.split(';')
+			const at = pair.indexOf('=')
+			const name = pair.slice(0, at).trim()
+			if (attrs.some((a) => /expires=Thu, 01 Jan 1970/i.test(a))) jar.delete(name)
+			else jar.set(name, pair.slice(at + 1).trim())
+		},
+	}
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: '/backend' })
+	return { jar, kept }
+}
+
+function leaveSessionBrowser() {
+	delete globalThis.window
+	delete globalThis.document
+	m.BaseService.setCredentials({ apiUrl: undefined, proxyPath: undefined })
+}
+
+const ada = { id: 9, email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace', phone: '', created_at: '', updated_at: '' }
+const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString()
+
+test('behind a proxy that keeps the session, the browser holds no token and asks the proxy to attach it', async () => {
+	const { jar, kept } = sessionBrowser()
+	const seen = []
+	try {
+		const svc = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			seen.push({ path, headers: init.headers })
+			// The storefront's proxy set the HttpOnly cookie and emptied the token.
+			if (path === '/backend/x/identity/login') return Response.json({ data: { token: '', expires_at: tomorrow(), record: ada } })
+			if (path === '/backend/x/identity/me/cart') return Response.json({ data: { id: 'cart_1' } })
+			if (path === '/backend/x/identity/logout') return new Response(null, { status: 204 })
+			return Response.json({ data: ada })
+		})
+		const me = await svc.login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(me.userId, '9')
+		assert.equal(kept.gocommerce_token, undefined, 'no token in localStorage')
+		assert.equal(jar.has('connect.sid'), false, 'no session cookie written by script')
+		assert.match(decodeURIComponent(jar.get('me')), /"userId":"9"/)
+		assert.equal(m.signedIn(), true)
+
+		await svc.getMe()
+		const read = seen.find((s) => s.path === '/backend/x/identity/me')
+		assert.equal(read.headers[m.SESSION_HEADER], '1')
+		assert.equal(read.headers.Authorization, undefined)
+
+		await svc.logout()
+		assert.equal(seen.find((s) => s.path === '/backend/x/identity/logout').headers[m.SESSION_HEADER], '1')
+		assert.equal(jar.has('me'), false)
+		assert.equal(m.signedIn(), false)
+		await assert.rejects(svc.getMe(), (err) => err.status === 401)
+	} finally {
+		leaveSessionBrowser()
+	}
+})
+
+test('an answer that still carries the token keeps it in the browser, as before', async () => {
+	const { jar, kept } = sessionBrowser()
+	try {
+		const svc = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (path === '/backend/x/identity/login') return Response.json({ data: { token: 'sess_7', expires_at: tomorrow(), record: ada } })
+			if (path === '/backend/x/identity/me') {
+				assert.equal(init.headers.Authorization, 'Bearer sess_7')
+				assert.equal(init.headers[m.SESSION_HEADER], undefined)
+			}
+			return Response.json({ data: path.endsWith('/me/cart') ? { id: 'c' } : ada })
+		})
+		await svc.login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(kept.gocommerce_token, 'sess_7')
+		assert.equal(jar.get('connect.sid'), 'sess_7')
+		await svc.getMe()
+	} finally {
+		leaveSessionBrowser()
+	}
+})
+
+test('a session the engine refuses signs the browser out, kept by the proxy or not', async () => {
+	const { jar } = sessionBrowser()
+	jar.set('me', encodeURIComponent(JSON.stringify({ userId: '9', role: 'USER' })))
+	try {
+		const svc = new m.UserService(async () => Response.json({ error: { message: 'unauthorized', code: 'unauthorized' } }, { status: 401 }))
+		assert.equal(m.signedIn(), true)
+		await assert.rejects(svc.getMe(), (err) => err.status === 401)
+		assert.equal(m.signedIn(), false)
+		assert.equal(jar.has('me'), false)
+	} finally {
+		leaveSessionBrowser()
+	}
+})
