@@ -1394,12 +1394,13 @@ test('a guest opens an order with a code, and the browser keeps it', async () =>
 	try {
 		const svc = new m.OrderService(async (url, init) => {
 			seen.push(`${init.method ?? 'GET'} ${url} ${init.body ?? ''}`)
-			if (url.endsWith('/code')) return Response.json({ data: { expires_in_minutes: 10 } }, { status: 202 })
+			if (url.endsWith('/code')) return Response.json({ data: { expires_in_minutes: 10, code_length: 6 } }, { status: 202 })
 			if (url.endsWith('/code/verify')) return Response.json({ data: { order, access_token: 'tok_49' } })
 			return Response.json({ data: order })
 		})
 		const sent = await svc.requestOrderCode({ orderNo: ' GC-000049 ', contact: 'a@example.com' })
 		assert.equal(sent.expiresInMinutes, 10)
+		assert.equal(sent.codeLength, 6)
 		const res = await svc.getOrderByEmailAndOTP({ orderNo: 'GC-000049', otp: '0420' })
 		assert.equal(res.data[0].orderNo, 'GC-000049')
 		// Kept like an order placed here, so the order page reads it again.
@@ -1537,7 +1538,7 @@ test('a shopper signs in with a code texted to their phone', async () => {
 			if (url.endsWith('/api/plugins')) {
 				return Response.json({ data: [{ key: 'identity', title: 'Customer sign-in', settings: { login_method: 'phone_otp' } }] })
 			}
-			if (url.endsWith('/x/identity/otp')) return Response.json({ data: { expires_in_minutes: 10 } }, { status: 202 })
+			if (url.endsWith('/x/identity/otp')) return Response.json({ data: { expires_in_minutes: 10, code_length: 6 } }, { status: 202 })
 			return Response.json({
 				data: {
 					token: 'sess_1',
@@ -1547,13 +1548,13 @@ test('a shopper signs in with a code texted to their phone', async () => {
 			})
 		})
 		assert.equal(await svc.loginMethod(), 'phone_otp')
-		await svc.getOtp({ phone: '+91 98765 43210' })
-		const me = await svc.verifyOtp({ phone: '+91 98765 43210', otp: '0420' })
+		assert.deepEqual(await svc.getOtp({ phone: '+91 98765 43210' }), { expiresInMinutes: 10, codeLength: 6 })
+		const me = await svc.verifyOtp({ phone: '+91 98765 43210', otp: '042017' })
 		assert.equal(me.phone, '+919876543210')
 		assert.ok(Object.values(store).includes('sess_1'), 'the session is kept in the browser')
 		assert.deepEqual(seen.slice(1, 3), [
 			'POST http://engine.test/x/identity/otp {"phone":"+91 98765 43210","domain":"storefront.test"}',
-			'POST http://engine.test/x/identity/otp/verify {"phone":"+91 98765 43210","code":"0420"}',
+			'POST http://engine.test/x/identity/otp/verify {"phone":"+91 98765 43210","code":"042017"}',
 		])
 	} finally {
 		delete globalThis.window
@@ -1658,6 +1659,8 @@ test('a signed-in shopper adds a phone with a code, and the account says it is v
 		})
 		const sent = await svc.requestPhoneLink({ phone: '+91 98765 43210' })
 		assert.equal(sent.expiresInMinutes, 10)
+		// An engine from before six-digit codes says no length: its codes are four.
+		assert.equal(sent.codeLength, 4)
 		const me = await svc.verifyPhoneLink({ phone: '+91 98765 43210', otp: '0420' })
 		assert.equal(me.phoneVerified, true)
 		assert.deepEqual(seen, [
@@ -6722,7 +6725,7 @@ test('a shopper downloads their own data and closes their own account, confirmed
 		assert.deepEqual([calls[0].path, calls[0].method], ['/x/identity/me/export', 'GET'])
 		assert.match(calls[0].auth, /^Bearer /)
 
-		assert.deepEqual(await users.requestDeleteCode(), { expiresInMinutes: 10, phone: '••••3210' })
+		assert.deepEqual(await users.requestDeleteCode(), { expiresInMinutes: 10, codeLength: 4, phone: '••••3210' })
 		assert.deepEqual([calls[1].path, calls[1].method], ['/x/identity/me/close/code', 'POST'])
 
 		// A refusal keeps the session and says why, with the orders still to ship.
