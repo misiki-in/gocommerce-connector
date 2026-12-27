@@ -6817,6 +6817,7 @@ test('behind a proxy that keeps the session, the browser holds no token and asks
 			return Response.json({ data: ada })
 		})
 		const me = await svc.login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(seen[0].headers[m.SESSION_HEADER], '0', 'the sign-in says the token may be kept by the proxy')
 		assert.equal(me.userId, '9')
 		assert.equal(kept.gocommerce_token, undefined, 'no token in localStorage')
 		assert.equal(jar.has('connect.sid'), false, 'no session cookie written by script')
@@ -6846,7 +6847,7 @@ test('an answer that still carries the token keeps it in the browser, as before'
 			if (path === '/backend/x/identity/login') return Response.json({ data: { token: 'sess_7', expires_at: tomorrow(), record: ada } })
 			if (path === '/backend/x/identity/me') {
 				assert.equal(init.headers.Authorization, 'Bearer sess_7')
-				assert.equal(init.headers[m.SESSION_HEADER], undefined)
+				assert.equal(init.headers[m.SESSION_HEADER], '0', 'the bearer goes as it is; the proxy attaches nothing')
 			}
 			return Response.json({ data: path.endsWith('/me/cart') ? { id: 'c' } : ada })
 		})
