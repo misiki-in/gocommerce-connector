@@ -813,7 +813,14 @@ export type AuthResponse = { token: string; expires_at: string; record: Customer
 export type AccountErasure = { orders: number; carts: number; modules: string[] }
 
 /** `POST /x/identity/me/close/code`: where the code went, all but the last four digits masked. */
-export type CloseCode = { expires_in_minutes: number; phone: string }
+export type CloseCode = { expires_in_minutes: number; code_length?: number; phone: string }
+
+/**
+ * The 202 a texted or emailed code answers with. `code_length` is how many digits the code has;
+ * an engine from before six-digit codes leaves it out, and its codes are four, so the services
+ * read it as `code_length ?? 4`.
+ */
+export type CodeSent = { expires_in_minutes: number; code_length?: number }
 
 export type IdentityAddress = {
 	id: number

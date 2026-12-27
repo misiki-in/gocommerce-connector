@@ -1,4 +1,4 @@
-import type { CheckoutResult, DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
+import type { CheckoutResult, CodeSent, DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toCheckoutResult, toOrder, toOrderMessage, toReplacementRequest } from '../map'
 import { toMajor } from '../money'
@@ -423,16 +423,16 @@ export class OrderService extends BaseService {
 	}
 
 	/**
-	 * Sends a 4-digit code to the email or phone on the order, when `contact`
-	 * is that email or phone. The engine answers the same either way, so this
+	 * Sends a code to the email or phone on the order, when `contact` is that
+	 * email or phone; `codeLength` is its digits (six, or four from an older engine). The engine answers the same either way, so this
 	 * resolves whether or not anything was sent.
 	 */
 	async requestOrderCode({ orderNo, contact }: { orderNo: string; contact: string }) {
-		const res = await this.data<{ expires_in_minutes: number }>(
+		const res = await this.data<CodeSent>(
 			`/api/orders/${encodeURIComponent(orderNo.trim())}/code`,
 			{ method: 'POST', body: { contact: contact.trim() } },
 		)
-		return { expiresInMinutes: res?.expires_in_minutes ?? 10 }
+		return { expiresInMinutes: res?.expires_in_minutes ?? 10, codeLength: res?.code_length ?? 4 }
 	}
 
 	/**
