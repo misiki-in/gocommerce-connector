@@ -6735,6 +6735,28 @@ test('a shopper downloads their own data and closes their own account, confirmed
 		})
 		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok', 'a refused close keeps the session')
 
+		// A wrong password or code is a 422: the shopper is still signed in and tries again.
+		status = 422
+		for (const [code, confirm] of [['wrong_password', { password: 'nope' }], ['invalid_code', { code: '0000' }]]) {
+			answer = { error: { code, message: 'not right' } }
+			await assert.rejects(users.deleteUser(confirm), (err) => {
+				assert.deepEqual([err.name, err.status, err.code], ['GoCommerceError', 422, code])
+				return true
+			})
+			assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok', `${code} keeps the session`)
+		}
+
+		// Nothing to confirm with is refused before any call, as is a bare id from another connector's habit.
+		const before = calls.length
+		for (const arg of [undefined, {}, { password: '', code: '  ' }, '42']) {
+			await assert.rejects(users.deleteUser(arg), (err) => {
+				assert.deepEqual([err.name, err.status, err.code], ['GoCommerceError', 400, 'validation'])
+				return true
+			})
+		}
+		assert.equal(calls.length, before, 'no request without a confirmation')
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok')
+
 		status = 200
 		answer = { data: { orders: 2, carts: 1, modules: ['identity'] } }
 		assert.deepEqual(await users.deleteUser({ code: ' 1234 ' }), { ordersAnonymised: 2 })
