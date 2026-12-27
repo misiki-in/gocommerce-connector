@@ -67,6 +67,34 @@ function variantImages(v: Variant): string[] {
 }
 
 /**
+ * The video files a variant nominates: a colour's outfit on film, uploaded to the store and
+ * sniffed as MP4 or WebM by the engine, which refuses a YouTube or Vimeo link on a variant.
+ */
+export function variantVideos(v: Variant): string[] {
+	const out: string[] = []
+	for (const m of arr(v.images)) {
+		const url = m.kind === 'video' ? mediaUrl(m.url) : null
+		if (url && !out.includes(url)) out.push(url)
+	}
+	return out
+}
+
+/**
+ * A variant's gallery, pictures and videos in the order the merchant put them: what the storefront
+ * swaps to when the colour is picked, and plays a video from. The thumbnail is never a video.
+ */
+function variantGallery(v: Variant): string[] {
+	const out: string[] = []
+	for (const m of arr(v.images)) {
+		const url = m.kind === 'image' || m.kind === 'video' ? mediaUrl(m.url) : null
+		if (url && !out.includes(url)) out.push(url)
+	}
+	// An engine from before the list sends the thumbnail alone.
+	for (const url of variantImages(v)) if (!out.includes(url)) out.push(url)
+	return out
+}
+
+/**
  * Every picture the public API offers for a product: the lead image, the
  * product's gallery (on the single product, D134), then each variant's.
  */
@@ -234,7 +262,9 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		length: v.dimensions?.length_mm ?? null,
 		width: v.dimensions?.width_mm ?? null,
 		height: v.dimensions?.height_mm ?? null,
-		images: images.join(','),
+		/** Pictures and videos in the merchant's order; `videos` says which are videos. */
+		images: variantGallery(v).join(','),
+		videos: variantVideos(v),
 		img: images[0] ?? null,
 		image: images[0] ?? null,
 		thumbnail: images[0] ?? null,
