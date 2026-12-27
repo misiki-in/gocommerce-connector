@@ -1017,6 +1017,8 @@ export function toUser(c: Customer) {
 		emailVerified: c.email_verified,
 		phone: c.phone || null,
 		phoneVerified: !!c.phone_verified,
+		// Unknown on an engine older than the close route: assume a password, the common case.
+		hasPassword: c.has_password ?? true,
 		firstName: firstName || '',
 		lastName: rest.join(' '),
 		name: c.name,

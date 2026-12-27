@@ -797,6 +797,8 @@ export type Customer = {
 	email_verified: boolean
 	/** The phone was proved with a code and signs in to this account (D118). */
 	phone_verified?: boolean
+	/** Closing the account confirms with the password; without one, with a texted code. Absent on an older engine. */
+	has_password?: boolean
 	name: string
 	phone: string
 	created_at: string
@@ -806,6 +808,12 @@ export type Customer = {
 }
 
 export type AuthResponse = { token: string; expires_at: string; record: Customer }
+
+/** `POST /x/identity/me/close`: what closing the account erased. */
+export type AccountErasure = { orders: number; carts: number; modules: string[] }
+
+/** `POST /x/identity/me/close/code`: where the code went, all but the last four digits masked. */
+export type CloseCode = { expires_in_minutes: number; phone: string }
 
 export type IdentityAddress = {
 	id: number
