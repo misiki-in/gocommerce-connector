@@ -76,6 +76,8 @@ export type VariantPack = {
 	price: Money
 	own_price: boolean
 	sku?: string
+	/** The pack's own barcode; absent when the store gave it none, and the variant's applies. */
+	barcode?: string
 	available: number
 	in_stock: boolean
 	/** The pack's own minimum, in packs; null or absent when it has none, and absent from engines before it existed. */

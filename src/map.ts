@@ -257,6 +257,8 @@ function toPack(k: VariantPack) {
 		price: toMajor(k.price),
 		ownPrice: k.own_price,
 		sku: k.sku ?? null,
+		/** Null when the pack has none of its own: it is then sold under the variant's barcode. */
+		barcode: k.barcode || null,
 		available: k.available,
 		inStock: k.in_stock,
 		/** The pack's own minimum, in packs, or null when it has none. */

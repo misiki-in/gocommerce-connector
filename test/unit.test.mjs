@@ -6508,11 +6508,11 @@ test('the store record says when order again and quick order are on (D484)', asy
 })
 
 test('a variant carries its boxes and cartons, and none while the switch is off (D485)', () => {
-	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', available: 3, in_stock: true }
-	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, available: 0, in_stock: false }] }), product(), false)
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, in_stock: true }
+	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, barcode: undefined, available: 0, in_stock: false }] }), product(), false)
 	assert.deepEqual(v.packs, [
-		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true, minQuantity: null },
-		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false, minQuantity: null },
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, inStock: true, minQuantity: null },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, barcode: null, available: 0, inStock: false, minQuantity: null },
 	])
 	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
 })
