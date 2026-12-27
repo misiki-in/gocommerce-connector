@@ -221,6 +221,13 @@ export class UserService extends BaseService {
 	 * confirmed, 422 `wrong_password` or `invalid_code`, 429 after too many tries.
 	 */
 	async deleteUser({ password, code }: { password?: string; code?: string } = {}) {
+		// Said here rather than by the engine's 400: a page that forgot the confirmation, or an old
+		// caller passing the user id the way other connectors' deleteUser(id) takes it, learns why.
+		if (typeof password !== 'string' || !password) {
+			if (typeof code !== 'string' || !code.trim()) {
+				throw new GoCommerceError('Enter your password, or the code we texted you, to close your account.', 400, 'validation')
+			}
+		}
 		const r = await this.account<AccountErasure>('/x/identity/me/close', {
 			method: 'POST',
 			auth: true,
