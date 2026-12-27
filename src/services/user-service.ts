@@ -1,4 +1,4 @@
-import type { AccountErasure, AuthResponse, CloseCode, Customer, Order, StoreCreditAccount } from '../engine'
+import type { AccountErasure, AuthResponse, CloseCode, CodeSent, Customer, Order, StoreCreditAccount } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toUser } from '../map'
 import { toMajor } from '../money'
@@ -207,7 +207,7 @@ export class UserService extends BaseService {
 	 */
 	async requestDeleteCode() {
 		const r = await this.account<CloseCode>('/x/identity/me/close/code', { method: 'POST', auth: true })
-		return { expiresInMinutes: r.expires_in_minutes, phone: r.phone }
+		return { expiresInMinutes: r.expires_in_minutes, codeLength: r.code_length ?? 4, phone: r.phone }
 	}
 
 	/**
@@ -321,17 +321,18 @@ export class AuthService extends UserService {
 	}
 
 	/**
-	 * Texts a 4-digit sign-in code to `phone`, which needs its country code. `domain`, the page's
+	 * Texts a sign-in code to `phone`, which needs its country code; `codeLength` says how many
+	 * digits it has (six, or four from an engine before the change). `domain`, the page's
 	 * host and in the browser read from it, lets the engine end the text "@domain #code" when the
 	 * host is the store's own, which Chrome on Android reads to fill the code in (D124).
 	 */
 	async getOtp({ phone, domain }: { phone: string; domain?: string }) {
 		const site = domain ?? (typeof window !== 'undefined' ? window.location?.hostname : undefined)
-		const res = await this.account<{ expires_in_minutes: number }>('/x/identity/otp', {
+		const res = await this.account<CodeSent>('/x/identity/otp', {
 			method: 'POST',
 			body: { phone: String(phone ?? '').trim(), ...(site ? { domain: site } : {}) },
 		})
-		return { expiresInMinutes: res?.expires_in_minutes ?? 10 }
+		return { expiresInMinutes: res?.expires_in_minutes ?? 10, codeLength: res?.code_length ?? 4 }
 	}
 
 	/**
@@ -379,12 +380,12 @@ export class ProfileService extends UserService {
 
 	/** Texts a code to a phone the signed-in shopper wants to add (D118). */
 	async requestPhoneLink({ phone }: { phone: string }) {
-		const res = await this.account<{ expires_in_minutes: number }>('/x/identity/me/phone', {
+		const res = await this.account<CodeSent>('/x/identity/me/phone', {
 			method: 'POST',
 			auth: true,
 			body: { phone: String(phone ?? '').trim() },
 		})
-		return { expiresInMinutes: res?.expires_in_minutes ?? 10 }
+		return { expiresInMinutes: res?.expires_in_minutes ?? 10, codeLength: res?.code_length ?? 4 }
 	}
 
 	/** Adds the phone with its code; from then on it signs in to this account too. */
