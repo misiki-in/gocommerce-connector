@@ -234,6 +234,30 @@ export function metaBrowser(): Record<string, string> | undefined {
 	}
 }
 
+// ----------------------------------------------------------------- consent
+
+/**
+ * The shopper's cookie choice, as the storefront's banner saved it under `user_consent` in this
+ * browser's storage: `{ ad_storage, analytics_storage }`, each "granted" or "denied", by Google
+ * Consent Mode's names. Every checkout sends it as `metadata.consent`, which the order keeps as the
+ * answer it was placed under; the engine sends a server-side ad purchase (Meta's Conversions API)
+ * and keeps the pixel's browser block only where it says `ad_storage: "granted"`.
+ *
+ * Read from storage at the moment of the checkout rather than handed over by a setter, as the cart
+ * id and the attribution are: nothing has to remember to call anything, it is right for every
+ * method including the ones a storefront's shared code places with a cart alone, and a choice
+ * changed in another tab is the one sent. No choice, or one that cannot be read, sends nothing,
+ * which the engine reads as a no.
+ */
+export const CONSENT_KEY = 'user_consent'
+
+export function shopperConsent(): { ad_storage: string; analytics_storage: string } | undefined {
+	const saved = readJSON<{ ad_storage?: unknown; analytics_storage?: unknown }>(CONSENT_KEY)
+	const answer = (v: unknown): v is 'granted' | 'denied' => v === 'granted' || v === 'denied'
+	if (!saved || typeof saved !== 'object' || !answer(saved.ad_storage) || !answer(saved.analytics_storage)) return undefined
+	return { ad_storage: saved.ad_storage, analytics_storage: saved.analytics_storage }
+}
+
 // ------------------------------------------------------------- attribution
 
 /**
@@ -353,6 +377,7 @@ export type CartExtras = {
 		body: string
 		meta?: Record<string, string>
 		attribution?: Record<string, unknown>
+		consent?: Record<string, string>
 		/** What placed the order, while its gateway's window can be opened again: see CheckoutService.place. */
 		placed?: Record<string, unknown>
 	} | null

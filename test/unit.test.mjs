@@ -4070,6 +4070,90 @@ test('a checkout carries where the shopper came from, as the storefront recorded
 	}
 })
 
+test('every checkout carries the shopper’s cookie choice, and none when they never chose', async () => {
+	const local = {
+		cart_id: 'cart_c',
+		gocommerce_cart_cart_c: JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '1 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } }),
+		user_consent: JSON.stringify({ ad_storage: 'granted', analytics_storage: 'denied' }),
+	}
+	globalThis.window = {
+		location: { origin: 'https://shop.test', pathname: '/checkout/payment', hostname: 'shop.test' },
+		navigator: { userAgent: 'UA' },
+		fbq: () => {},
+		localStorage: {
+			getItem: (k) => local[k] ?? null,
+			setItem: (k, v) => {
+				local[k] = v
+			},
+			removeItem: (k) => {
+				delete local[k]
+			},
+		},
+	}
+	globalThis.document = { cookie: '_fbp=fb.1.1700000000000.123' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const bodies = []
+	let fail = false
+	const order = { id: 5, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR',
+		total: { amount_minor: 1000, currency: 'INR' }, lines: [], address: {}, created_at: '', updated_at: '' }
+	const svc = new m.CheckoutService(async (url, init) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/carts/cart_c') return Response.json({ data: { id: 'cart_c', email: 'a@example.com', lines: [], currency: 'INR' } })
+		if (path.startsWith('/api/checkout/')) {
+			bodies.push({ path, key: init.headers['Idempotency-Key'], ...JSON.parse(init.body) })
+			if (fail) return Response.json({ error: { code: 'internal', message: 'down' } }, { status: 500 })
+			if (path === '/api/checkout/razorpay') {
+				return Response.json({ data: { order, payment: { kind: 'client_action', provider: 'razorpay', client_data: { razorpay_order_id: 'rp_1', key_id: 'k', amount: '1000', currency: 'INR' } } } })
+			}
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	const granted = { ad_storage: 'granted', analytics_storage: 'denied' }
+	try {
+		// The methods a storefront's shared code places with a cart alone carry it, next to the pixel's block.
+		await svc.checkoutCOD({ cartId: 'cart_c' })
+		assert.deepEqual(bodies[0].metadata.consent, granted)
+		assert.equal(bodies[0].metadata.meta_capi.fbp, 'fb.1.1700000000000.123')
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '2 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		await svc.checkoutRazorpay({ cartId: 'cart_c' })
+		assert.deepEqual(bodies[1].metadata.consent, granted)
+
+		// A later no is sent as it is, so the order records it.
+		local.user_consent = JSON.stringify({ ad_storage: 'denied', analytics_storage: 'denied' })
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '3 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		await svc.checkout('cod', { cartId: 'cart_c' })
+		assert.deepEqual(bodies[2].metadata.consent, { ad_storage: 'denied', analytics_storage: 'denied' })
+
+		// Never chose, or a choice that cannot be read: no consent at all, which the engine reads as a no.
+		for (const [i, saved] of [[3, undefined], [4, '{not json'], [5, JSON.stringify({ ad_storage: 'yes', analytics_storage: 'denied' })]]) {
+			if (saved === undefined) delete local.user_consent
+			else local.user_consent = saved
+			local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: `${i + 1} MG Road`, city: 'Pune', zip: '411001', countryCode: 'IN' } })
+			await svc.checkoutCOD({ cartId: 'cart_c' })
+			assert.equal(bodies[i].metadata.consent, undefined, `saved ${saved}`)
+		}
+
+		// A retry of a failed attempt sends the first attempt's answer with its browser block, since
+		// the engine refuses a key replayed with a different body.
+		local.user_consent = JSON.stringify(granted)
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '9 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		fail = true
+		await assert.rejects(svc.checkoutCOD({ cartId: 'cart_c' }))
+		fail = false
+		local.user_consent = JSON.stringify({ ad_storage: 'denied', analytics_storage: 'denied' })
+		await svc.checkoutCOD({ cartId: 'cart_c' })
+		const [first, retry] = bodies.slice(-2)
+		assert.equal(retry.key, first.key)
+		assert.deepEqual(retry.metadata, first.metadata)
+		assert.deepEqual(retry.metadata.consent, granted)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})
+
 const quoteBrowser = (extras) => {
 	const local = { cart_id: 'cart_q', gocommerce_cart_cart_q: JSON.stringify(extras) }
 	globalThis.window = {
