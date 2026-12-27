@@ -303,7 +303,9 @@ server proxies the engine (`PUBLIC_GOCOMMERCE_PROXY_PATH`) and keeps the
 session itself. The engine's identity module is bearer-only, so such a proxy
 takes the token out of every sign-in answer, sets it as an HttpOnly cookie, and
 attaches it as `Authorization: Bearer` to each request that carries the
-`X-Session-Cookie: 1` header this connector sends in place of the token. The
+`X-Session-Cookie: 1` header this connector sends in place of the token. Every
+other browser call through the proxy says `X-Session-Cookie: 0`, which is how
+the proxy knows this connector can do without the token at all. The
 browser keeps only the `me` cookie, which names the shopper and holds no
 credential. A sign-in answer that still carries the token (no proxy, or one
 that keeps nothing) is kept in `localStorage` as before. Nothing about a shopper is ever held in module scope: the
