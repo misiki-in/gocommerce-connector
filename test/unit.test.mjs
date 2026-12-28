@@ -6531,10 +6531,34 @@ test('a variant carries its boxes and cartons, and none while the switch is off 
 	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, in_stock: true }
 	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, barcode: undefined, available: 0, in_stock: false }] }), product(), false)
 	assert.deepEqual(v.packs, [
-		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, inStock: true, minQuantity: null },
-		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, barcode: null, available: 0, inStock: false, minQuantity: null },
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, inStock: true, minQuantity: null, weightGrams: null, ownWeight: false, image: null },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, barcode: null, available: 0, inStock: false, minQuantity: null, weightGrams: null, ownWeight: false, image: null },
 	])
 	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
+})
+
+test("a pack carries its weight and its own photo, null when it has none", () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, available: 3, in_stock: true }
+	const packs = m.toVariant(
+		variant({
+			packs: [
+				{ ...pack, weight_grams: 6400, own_weight: true, image: { media_id: 21, url: 'https://cdn.example/box.jpg', kind: 'image' } },
+				{ ...pack, id: 6, units: 24, weight_grams: 12000 },
+				{ ...pack, id: 7, units: 48, image: { media_id: 22, url: 'https://cdn.example/film.mp4', kind: 'video' } },
+			],
+		}),
+		product(),
+		false,
+	).packs
+	assert.deepEqual(
+		packs.map((k) => [k.weightGrams, k.ownWeight, k.image]),
+		[
+			[6400, true, 'https://cdn.example/box.jpg'],
+			[12000, false, null],
+			// Only a picture: the engine sends none other, and an older one sends nothing.
+			[null, false, null],
+		],
+	)
 })
 
 test("a pack carries its own minimum in packs, null when it has none or the engine is older", () => {

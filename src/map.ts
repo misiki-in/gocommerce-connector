@@ -293,6 +293,11 @@ function toPack(k: VariantPack) {
 		inStock: k.in_stock,
 		/** The pack's own minimum, in packs, or null when it has none. */
 		minQuantity: setMinOf(k.min_quantity),
+		/** One pack's weight in grams, the engine's shipping figure: its own when `ownWeight`, otherwise units × the variant's; null when neither is known. */
+		weightGrams: k.weight_grams ?? null,
+		ownWeight: k.own_weight === true,
+		/** The product picture to show when this pack is picked, or null to leave the gallery as it is. */
+		image: k.image?.kind === 'image' ? (mediaUrl(k.image.url) ?? null) : null,
 	}
 }
 

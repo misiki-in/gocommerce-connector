@@ -82,6 +82,11 @@ export type VariantPack = {
 	in_stock: boolean
 	/** The pack's own minimum, in packs; null or absent when it has none, and absent from engines before it existed. */
 	min_quantity?: number | null
+	/** One pack's weight in grams: its own when own_weight, otherwise units × the variant's; absent when neither is known. */
+	weight_grams?: number
+	own_weight?: boolean
+	/** The product picture shown when this pack is picked; absent when it has none. */
+	image?: { media_id: number; url: string; kind: string; alt?: string }
 }
 
 export type ProductOption = {
