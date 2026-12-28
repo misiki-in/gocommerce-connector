@@ -9,9 +9,14 @@
  *
  * What lives here, and why the engine does not hold it:
  *
- * - the account session token — ext/identity is bearer-only and sets no cookie;
- * - the `me` and `connect.sid` cookies — the storefront's own idea of who is
- *   signed in, which every connector in the family writes itself;
+ * - the `me` cookie — the storefront's own idea of who is signed in, which
+ *   every connector in the family writes itself. It names the shopper and
+ *   holds no credential;
+ * - the account session token, only where the storefront cannot hold it.
+ *   ext/identity is bearer-only and sets no cookie, so a storefront whose
+ *   server proxies the engine keeps the token in an HttpOnly cookie of its own
+ *   and attaches it on the way through (see `sessionHeaders`). Without such a
+ *   proxy the token lives in localStorage, as it always did;
  * - `cart_id` — the storefront reads it, the connector writes it;
  * - per-cart checkout details — the engine's cart holds lines and an email, and
  *   takes the address, phone and delivery choice only in the checkout request,
@@ -63,6 +68,7 @@ function readJSON<T>(key: string): T | null {
 }
 
 const YEAR = 60 * 60 * 24 * 365
+const MONTH = 60 * 60 * 24 * 30
 
 // `secure` marks the cookie Secure when the page is on https (on http the browser would drop it).
 function setCookie(name: string, value: string, maxAge = YEAR, secure = false): void {
@@ -90,8 +96,40 @@ export function readCookie(name: string): string | null {
 
 const TOKEN = 'gocommerce_token'
 
-/** The ext/identity bearer token, when a shopper is signed in in this browser. */
+/**
+ * The header a session-keeping proxy reads. Every browser call through the
+ * storefront's proxy carries it: `0` says this connector can do without the
+ * token (so the proxy may keep it out of sign-in answers), `1` asks the proxy
+ * to attach the session it holds. Same-origin, so it costs no preflight, and
+ * the proxy removes it before the engine sees the request.
+ */
+export const SESSION_HEADER = 'X-Session-Cookie'
+
+/**
+ * The ext/identity bearer token, when this browser holds one: a storefront with
+ * no session-keeping proxy, or a sign-in from before the proxy kept it, until
+ * the storefront moves it into its cookie.
+ */
 export const sessionToken = (): string | null => readLocal(TOKEN)
+
+/**
+ * Whether a shopper is signed in in this browser: a token held here, or the
+ * `me` cookie the sign-in wrote when the storefront's server kept the token.
+ * Only steers which calls are tried; the engine decides whether the session is
+ * good, and its 401 signs the browser out.
+ */
+export const signedIn = (): boolean => !!sessionToken() || !!currentMe()?.userId
+
+/**
+ * The headers that carry the signed-in shopper's session: the bearer token when
+ * this browser holds it, else the ask for the storefront's proxy to attach the
+ * one in its HttpOnly cookie. Nothing when signed out.
+ */
+export function sessionHeaders(): Record<string, string> {
+	const token = sessionToken()
+	if (token) return { Authorization: `Bearer ${token}` }
+	return currentMe()?.userId ? { [SESSION_HEADER]: '1' } : {}
+}
 
 /**
  * The user object the storefront keeps in its `me` cookie. `userId` is its
@@ -119,23 +157,28 @@ export function toMe(c: Customer) {
 export type Me = ReturnType<typeof toMe>
 
 /**
- * Signs this browser in: the token for the engine, the two cookies for the
- * storefront. `connect.sid` carries the session token itself: a store with
- * its sign-in wall on has the storefront's server check it with the engine
- * (`GET /x/identity/me`), and a storefront that only checks the cookie exists
- * is satisfied by any value. Secure on https, since it is a credential. The
- * token also stays in localStorage, which is what every engine call reads.
+ * Signs this browser in. The engine answers every sign-in with the session
+ * token; a storefront whose proxy keeps the session takes it out of the answer
+ * on the way through, sets it as an HttpOnly cookie and leaves `token` empty.
+ * Then the browser keeps only the `me` cookie, which holds no credential, and
+ * every signed-in call asks the proxy to attach the session (`sessionHeaders`).
  *
- * Sessions started by 0.57.0 and earlier hold the marker `gocommerce` here;
- * the storefront swaps it for the localStorage token (its carrySessionToken).
- * That path is kept for compatibility and can go in a later release.
+ * An answer that still carries the token came straight from the engine, or
+ * through a proxy that keeps nothing: the token goes into localStorage, which
+ * is what every engine call then reads, and into `connect.sid`, the cookie a
+ * store's sign-in wall has the storefront's server check with the engine.
+ * Secure on https, since it is a credential.
  */
 export function startSession(auth: AuthResponse): Me & { welcomeCode?: string } {
-	writeLocal(TOKEN, auth.token)
 	const me = toMe(auth.record)
-	const expires = Math.max(60, Math.floor((Date.parse(auth.expires_at) - Date.now()) / 1000)) || YEAR
+	const expires = Math.max(60, Math.floor((Date.parse(auth.expires_at) - Date.now()) / 1000)) || MONTH
+	if (auth.token) {
+		writeLocal(TOKEN, auth.token)
+		setCookie('connect.sid', encodeURIComponent(auth.token), expires, true)
+	} else {
+		removeLocal(TOKEN)
+	}
 	setCookie('me', encodeURIComponent(JSON.stringify(me)), expires)
-	setCookie('connect.sid', encodeURIComponent(auth.token), expires, true)
 	// The account's own sign-up coupon (engine D467), on the sign-up that opened it: handed to the
 	// page that signed up, and kept out of the cookie so it is not said again on every visit.
 	return auth.record.welcome_code ? { ...me, welcomeCode: auth.record.welcome_code } : me
@@ -148,6 +191,11 @@ export function updateMe(c: Customer): Me {
 	return me
 }
 
+/**
+ * Signs this browser out. An HttpOnly `connect.sid` is the storefront
+ * server's to clear, which its proxy does on the engine's logout and on a 401;
+ * the one cleared here is a cookie this script wrote.
+ */
 export function endSession(): void {
 	removeLocal(TOKEN)
 	clearCookie('me')
@@ -184,6 +232,30 @@ export function metaBrowser(): Record<string, string> | undefined {
 		client_user_agent: window.navigator.userAgent,
 		event_source_url: window.location.origin + window.location.pathname,
 	}
+}
+
+// ----------------------------------------------------------------- consent
+
+/**
+ * The shopper's cookie choice, as the storefront's banner saved it under `user_consent` in this
+ * browser's storage: `{ ad_storage, analytics_storage }`, each "granted" or "denied", by Google
+ * Consent Mode's names. Every checkout sends it as `metadata.consent`, which the order keeps as the
+ * answer it was placed under; the engine sends a server-side ad purchase (Meta's Conversions API)
+ * and keeps the pixel's browser block only where it says `ad_storage: "granted"`.
+ *
+ * Read from storage at the moment of the checkout rather than handed over by a setter, as the cart
+ * id and the attribution are: nothing has to remember to call anything, it is right for every
+ * method including the ones a storefront's shared code places with a cart alone, and a choice
+ * changed in another tab is the one sent. No choice, or one that cannot be read, sends nothing,
+ * which the engine reads as a no.
+ */
+export const CONSENT_KEY = 'user_consent'
+
+export function shopperConsent(): { ad_storage: string; analytics_storage: string } | undefined {
+	const saved = readJSON<{ ad_storage?: unknown; analytics_storage?: unknown }>(CONSENT_KEY)
+	const answer = (v: unknown): v is 'granted' | 'denied' => v === 'granted' || v === 'denied'
+	if (!saved || typeof saved !== 'object' || !answer(saved.ad_storage) || !answer(saved.analytics_storage)) return undefined
+	return { ad_storage: saved.ad_storage, analytics_storage: saved.analytics_storage }
 }
 
 // ------------------------------------------------------------- attribution
@@ -305,6 +377,7 @@ export type CartExtras = {
 		body: string
 		meta?: Record<string, string>
 		attribution?: Record<string, unknown>
+		consent?: Record<string, string>
 		/** What placed the order, while its gateway's window can be opened again: see CheckoutService.place. */
 		placed?: Record<string, unknown>
 	} | null

@@ -1,7 +1,7 @@
 import type { AddOn, ColourLink, Product, ReviewPage } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toAddOn, toColourLink, toProduct, toRating } from '../map'
-import { currentMe, sessionToken } from '../browser'
+import { currentMe, signedIn as isSignedIn } from '../browser'
 import { CatalogService, PAGE_SIZE, type CatalogQuery } from './catalog'
 
 /**
@@ -238,7 +238,7 @@ export class ProductService extends CatalogService {
 		title?: string
 	}) {
 		const me = currentMe()
-		const signedIn = !!sessionToken()
+		const signedIn = isSignedIn()
 		if (!signedIn && !me?.email) throw new GoCommerceError('Please sign in to write a review.', 401, 'unauthorized')
 		// Blank when the account has neither: the engine fills both in from it.
 		const name = [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.email?.split('@')[0] || ''

@@ -7,10 +7,12 @@ import {
 	landingAttribution,
 	metaBrowser,
 	notePayment,
+	shopperConsent,
 	placedOrderByReference,
 	rememberOrder,
 	saveCartExtras,
-	sessionToken,
+	sessionHeaders,
+	signedIn,
 	storedCartId,
 } from '../browser'
 import { BaseService } from './base.service'
@@ -520,9 +522,18 @@ export class CheckoutService extends BaseService {
 		const meta = retry ? extras.attempt?.meta : metaBrowser()
 		// Where the shopper came from (D168), held the same way: a retry sends what the first attempt did.
 		const attribution = retry ? extras.attempt?.attribution : landingAttribution()
+		// The shopper's cookie choice, held with the browser block it decides about: a retry sends the
+		// first attempt's pair, so the engine never sees a pixel's cookies under a later answer.
+		const consent = retry ? extras.attempt?.consent : shopperConsent()
 		if (!placed) {
 			saveCartExtras(id, {
-				attempt: { key, body: `${code}:${serialised}`, ...(meta ? { meta } : {}), ...(attribution ? { attribution } : {}) },
+				attempt: {
+					key,
+					body: `${code}:${serialised}`,
+					...(meta ? { meta } : {}),
+					...(attribution ? { attribution } : {}),
+					...(consent ? { consent } : {}),
+				},
 			})
 		}
 		// The table rides on every method here, gateways included, which core calls with a cart alone (D573).
@@ -531,6 +542,9 @@ export class CheckoutService extends BaseService {
 			...extra.metadata,
 			...(meta ? { meta_capi: meta } : {}),
 			...(attribution ? { attribution } : {}),
+			// Every method, as the table: the engine keeps meta_capi, and sends a server-side
+			// purchase, only under consent.ad_storage "granted".
+			...(consent ? { consent } : {}),
 		}
 
 		const expected = this.expected.get(id)
@@ -542,11 +556,10 @@ export class CheckoutService extends BaseService {
 		// A signed-in shopper's session goes along, so a store with guest checkout off
 		// (D340) takes their order; a guest sends none and that store answers
 		// 401 sign_in_required, thrown like any other refusal.
-		const session = sessionToken()
 		const result = await this.data<CheckoutResult>(`/api/checkout/${encodeURIComponent(code)}`, {
 			method: 'POST',
 			body: sent,
-			headers: { 'Idempotency-Key': key, ...(session ? { Authorization: `Bearer ${session}` } : {}) },
+			headers: { 'Idempotency-Key': key, ...sessionHeaders() },
 		}).catch((err: unknown) => {
 			if (keyAlreadyUsed(err)) {
 				throw new GoCommerceError('This order was already placed in another tab. Check that tab for its confirmation.', 400, err.code)
@@ -572,7 +585,7 @@ export class CheckoutService extends BaseService {
 			// A signed-in shopper's order joins their account. The engine never
 			// links an order by email, so this call is the only way it appears
 			// under "My orders".
-			if (sessionToken()) {
+			if (signedIn()) {
 				await this.engine('/x/identity/me/orders', {
 					method: 'POST',
 					body: { number: result.order.number, token: result.order.access_token },

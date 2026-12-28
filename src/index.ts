@@ -15,4 +15,6 @@ export { connectorName, setStaticStore, hasStaticStore, readStaticStore } from '
 export { serveRestLocally, type RestResolver } from './rest-guard'
 export { forgetAll as clearStoreCache } from './cache'
 export * from './map'
+// Whether a shopper is signed in here, and the header a session-keeping proxy answers to.
+export { signedIn, SESSION_HEADER } from './browser'
 export * from './services/index'

@@ -1394,12 +1394,13 @@ test('a guest opens an order with a code, and the browser keeps it', async () =>
 	try {
 		const svc = new m.OrderService(async (url, init) => {
 			seen.push(`${init.method ?? 'GET'} ${url} ${init.body ?? ''}`)
-			if (url.endsWith('/code')) return Response.json({ data: { expires_in_minutes: 10 } }, { status: 202 })
+			if (url.endsWith('/code')) return Response.json({ data: { expires_in_minutes: 10, code_length: 6 } }, { status: 202 })
 			if (url.endsWith('/code/verify')) return Response.json({ data: { order, access_token: 'tok_49' } })
 			return Response.json({ data: order })
 		})
 		const sent = await svc.requestOrderCode({ orderNo: ' GC-000049 ', contact: 'a@example.com' })
 		assert.equal(sent.expiresInMinutes, 10)
+		assert.equal(sent.codeLength, 6)
 		const res = await svc.getOrderByEmailAndOTP({ orderNo: 'GC-000049', otp: '0420' })
 		assert.equal(res.data[0].orderNo, 'GC-000049')
 		// Kept like an order placed here, so the order page reads it again.
@@ -1537,7 +1538,7 @@ test('a shopper signs in with a code texted to their phone', async () => {
 			if (url.endsWith('/api/plugins')) {
 				return Response.json({ data: [{ key: 'identity', title: 'Customer sign-in', settings: { login_method: 'phone_otp' } }] })
 			}
-			if (url.endsWith('/x/identity/otp')) return Response.json({ data: { expires_in_minutes: 10 } }, { status: 202 })
+			if (url.endsWith('/x/identity/otp')) return Response.json({ data: { expires_in_minutes: 10, code_length: 6 } }, { status: 202 })
 			return Response.json({
 				data: {
 					token: 'sess_1',
@@ -1547,13 +1548,13 @@ test('a shopper signs in with a code texted to their phone', async () => {
 			})
 		})
 		assert.equal(await svc.loginMethod(), 'phone_otp')
-		await svc.getOtp({ phone: '+91 98765 43210' })
-		const me = await svc.verifyOtp({ phone: '+91 98765 43210', otp: '0420' })
+		assert.deepEqual(await svc.getOtp({ phone: '+91 98765 43210' }), { expiresInMinutes: 10, codeLength: 6 })
+		const me = await svc.verifyOtp({ phone: '+91 98765 43210', otp: '042017' })
 		assert.equal(me.phone, '+919876543210')
 		assert.ok(Object.values(store).includes('sess_1'), 'the session is kept in the browser')
 		assert.deepEqual(seen.slice(1, 3), [
 			'POST http://engine.test/x/identity/otp {"phone":"+91 98765 43210","domain":"storefront.test"}',
-			'POST http://engine.test/x/identity/otp/verify {"phone":"+91 98765 43210","code":"0420"}',
+			'POST http://engine.test/x/identity/otp/verify {"phone":"+91 98765 43210","code":"042017"}',
 		])
 	} finally {
 		delete globalThis.window
@@ -1658,6 +1659,8 @@ test('a signed-in shopper adds a phone with a code, and the account says it is v
 		})
 		const sent = await svc.requestPhoneLink({ phone: '+91 98765 43210' })
 		assert.equal(sent.expiresInMinutes, 10)
+		// An engine from before six-digit codes says no length: its codes are four.
+		assert.equal(sent.codeLength, 4)
 		const me = await svc.verifyPhoneLink({ phone: '+91 98765 43210', otp: '0420' })
 		assert.equal(me.phoneVerified, true)
 		assert.deepEqual(seen, [
@@ -2723,6 +2726,26 @@ test('a product’s gallery carries its pictures, then its videos, and the thumb
 	assert.equal(p.thumbnail, 'https://cdn.example/lead.jpg')
 	const onlyVideo = m.toProduct(product({ image_url: undefined, variants: [variant({ images: [], image: undefined })], media: [{ media_id: 4, url: 'https://cdn.example/clip.mp4', kind: 'video' }] }))
 	assert.equal(onlyVideo.thumbnail, null, 'a video is never drawn as an <img>')
+})
+
+test('a colour’s video rides in its gallery, in the merchant’s order, and its thumbnail stays a picture', () => {
+	const rose = variant({
+		images: [
+			{ media_id: 5, url: 'https://cdn.example/rose.mp4', kind: 'video' },
+			{ media_id: 6, url: 'https://cdn.example/rose.jpg', kind: 'image' },
+		],
+		image: { media_id: 6, url: 'https://cdn.example/rose.jpg', kind: 'image' },
+	})
+	const v = m.toProduct(product({ variants: [rose] })).variants[0]
+	assert.deepEqual(v.images.split(','), ['https://cdn.example/rose.mp4', 'https://cdn.example/rose.jpg'])
+	assert.deepEqual(v.videos, ['https://cdn.example/rose.mp4'])
+	assert.equal(v.thumbnail, 'https://cdn.example/rose.jpg', 'a video is never drawn as an <img>')
+	assert.equal(v.img, 'https://cdn.example/rose.jpg')
+	const p = m.toProduct(product({ variants: [rose] }))
+	assert.ok(!p.imageList.includes('https://cdn.example/rose.mp4'), 'a card’s list is pictures only')
+	const still = m.toProduct(product()).variants[0]
+	assert.deepEqual(still.videos, [])
+	assert.deepEqual(still.images.split(','), ['https://cdn.example/v11.jpg'])
 })
 
 test('highlights, the free gift note and the sold count cross as the engine keeps them', () => {
@@ -4060,6 +4083,90 @@ test('a checkout carries where the shopper came from, as the storefront recorded
 		local.gc_attribution = '{not json'
 		await svc.checkoutCOD({ cartId: 'cart_3' })
 		assert.equal(bodies[3].metadata, undefined)
+	} finally {
+		delete globalThis.window
+		delete globalThis.document
+		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})
+
+test('every checkout carries the shopper’s cookie choice, and none when they never chose', async () => {
+	const local = {
+		cart_id: 'cart_c',
+		gocommerce_cart_cart_c: JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '1 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } }),
+		user_consent: JSON.stringify({ ad_storage: 'granted', analytics_storage: 'denied' }),
+	}
+	globalThis.window = {
+		location: { origin: 'https://shop.test', pathname: '/checkout/payment', hostname: 'shop.test' },
+		navigator: { userAgent: 'UA' },
+		fbq: () => {},
+		localStorage: {
+			getItem: (k) => local[k] ?? null,
+			setItem: (k, v) => {
+				local[k] = v
+			},
+			removeItem: (k) => {
+				delete local[k]
+			},
+		},
+	}
+	globalThis.document = { cookie: '_fbp=fb.1.1700000000000.123' }
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const bodies = []
+	let fail = false
+	const order = { id: 5, number: 'GC-5', status: 'confirmed', payment_status: 'pending', payment_provider: 'cod', currency: 'INR',
+		total: { amount_minor: 1000, currency: 'INR' }, lines: [], address: {}, created_at: '', updated_at: '' }
+	const svc = new m.CheckoutService(async (url, init) => {
+		const path = new URL(String(url)).pathname
+		if (path === '/api/carts/cart_c') return Response.json({ data: { id: 'cart_c', email: 'a@example.com', lines: [], currency: 'INR' } })
+		if (path.startsWith('/api/checkout/')) {
+			bodies.push({ path, key: init.headers['Idempotency-Key'], ...JSON.parse(init.body) })
+			if (fail) return Response.json({ error: { code: 'internal', message: 'down' } }, { status: 500 })
+			if (path === '/api/checkout/razorpay') {
+				return Response.json({ data: { order, payment: { kind: 'client_action', provider: 'razorpay', client_data: { razorpay_order_id: 'rp_1', key_id: 'k', amount: '1000', currency: 'INR' } } } })
+			}
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	const granted = { ad_storage: 'granted', analytics_storage: 'denied' }
+	try {
+		// The methods a storefront's shared code places with a cart alone carry it, next to the pixel's block.
+		await svc.checkoutCOD({ cartId: 'cart_c' })
+		assert.deepEqual(bodies[0].metadata.consent, granted)
+		assert.equal(bodies[0].metadata.meta_capi.fbp, 'fb.1.1700000000000.123')
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '2 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		await svc.checkoutRazorpay({ cartId: 'cart_c' })
+		assert.deepEqual(bodies[1].metadata.consent, granted)
+
+		// A later no is sent as it is, so the order records it.
+		local.user_consent = JSON.stringify({ ad_storage: 'denied', analytics_storage: 'denied' })
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '3 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		await svc.checkout('cod', { cartId: 'cart_c' })
+		assert.deepEqual(bodies[2].metadata.consent, { ad_storage: 'denied', analytics_storage: 'denied' })
+
+		// Never chose, or a choice that cannot be read: no consent at all, which the engine reads as a no.
+		for (const [i, saved] of [[3, undefined], [4, '{not json'], [5, JSON.stringify({ ad_storage: 'yes', analytics_storage: 'denied' })]]) {
+			if (saved === undefined) delete local.user_consent
+			else local.user_consent = saved
+			local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: `${i + 1} MG Road`, city: 'Pune', zip: '411001', countryCode: 'IN' } })
+			await svc.checkoutCOD({ cartId: 'cart_c' })
+			assert.equal(bodies[i].metadata.consent, undefined, `saved ${saved}`)
+		}
+
+		// A retry of a failed attempt sends the first attempt's answer with its browser block, since
+		// the engine refuses a key replayed with a different body.
+		local.user_consent = JSON.stringify(granted)
+		local.gocommerce_cart_cart_c = JSON.stringify({ shippingAddress: { firstName: 'Asha', email: 'a@example.com', address_1: '9 MG Road', city: 'Pune', zip: '411001', countryCode: 'IN' } })
+		fail = true
+		await assert.rejects(svc.checkoutCOD({ cartId: 'cart_c' }))
+		fail = false
+		local.user_consent = JSON.stringify({ ad_storage: 'denied', analytics_storage: 'denied' })
+		await svc.checkoutCOD({ cartId: 'cart_c' })
+		const [first, retry] = bodies.slice(-2)
+		assert.equal(retry.key, first.key)
+		assert.deepEqual(retry.metadata, first.metadata)
+		assert.deepEqual(retry.metadata.consent, granted)
 	} finally {
 		delete globalThis.window
 		delete globalThis.document
@@ -6334,15 +6441,20 @@ test('a minimum order quantity crosses on the product and the basket line, 1 whe
 	assert.equal(cart(line).lineItems[0].minQuantity, 1)
 })
 
-test("a variant's own minimum crosses on the variant and the basket line, 1 when there is none (D592)", () => {
+test("a variant's own minimum crosses on the variant and the basket line, null when there is none (D592)", () => {
 	const p = m.toProduct(product())
-	assert.equal(p.variants[0].minQuantity, 1)
+	assert.equal(p.variants[0].minQuantity, null)
+	// 1 replaces the product's minimum, so it is kept apart from none.
+	const single = m.toProduct(product({ variants: [{ ...product().variants[0], metadata: { min_quantity: 1 } }] }))
+	assert.equal(single.variants[0].minQuantity, 1)
 	const own = m.toProduct(product({ variants: [{ ...product().variants[0], metadata: { min_quantity: 2 } }] }))
 	assert.equal(own.variants[0].minQuantity, 2)
 	const line = { id: 9, variant_id: 3, product_id: 2, sku: 'SAF-6', title: 'Saffron', quantity: 2, unit_price: inr(100), total: inr(200), current_price: inr(100), in_stock: true, price_changed: false }
 	const cart = (l) => m.toCart({ id: 'c', status: 'open', currency: 'INR', line_items: [l], created_at: '', updated_at: '' }, {})
 	assert.equal(cart({ ...line, variant_min_quantity: 2 }).lineItems[0].variantMinQuantity, 2)
-	assert.equal(cart(line).lineItems[0].variantMinQuantity, 1)
+	assert.equal(cart({ ...line, variant_min_quantity: 1 }).lineItems[0].variantMinQuantity, 1)
+	assert.equal(cart(line).lineItems[0].variantMinQuantity, null)
+	assert.equal(cart({ ...line, variant_min_quantity: 'two' }).lineItems[0].variantMinQuantity, null)
 })
 
 test('order again and quick order post to the bag and map what would not go in (D484)', async () => {
@@ -6416,13 +6528,50 @@ test('the store record says when order again and quick order are on (D484)', asy
 })
 
 test('a variant carries its boxes and cartons, and none while the switch is off (D485)', () => {
-	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', available: 3, in_stock: true }
-	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, available: 0, in_stock: false }] }), product(), false)
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, in_stock: true }
+	const v = m.toVariant(variant({ packs: [pack, { ...pack, id: 6, name: 'Carton of 48', units: 48, price: money(120000, 'INR'), own_price: false, sku: undefined, barcode: undefined, available: 0, in_stock: false }] }), product(), false)
 	assert.deepEqual(v.packs, [
-		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', available: 3, inStock: true },
-		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, available: 0, inStock: false },
+		{ id: '5', name: 'Box of 12', units: 12, price: 270, ownPrice: true, sku: 'TEE-BOX', barcode: '8901063370128', available: 3, inStock: true, minQuantity: null, weightGrams: null, ownWeight: false, image: null },
+		{ id: '6', name: 'Carton of 48', units: 48, price: 1200, ownPrice: false, sku: null, barcode: null, available: 0, inStock: false, minQuantity: null, weightGrams: null, ownWeight: false, image: null },
 	])
 	assert.deepEqual(m.toVariant(variant(), product(), false).packs, [])
+})
+
+test("a pack carries its weight and its own photo, null when it has none", () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, available: 3, in_stock: true }
+	const packs = m.toVariant(
+		variant({
+			packs: [
+				{ ...pack, weight_grams: 6400, own_weight: true, image: { media_id: 21, url: 'https://cdn.example/box.jpg', kind: 'image' } },
+				{ ...pack, id: 6, units: 24, weight_grams: 12000 },
+				{ ...pack, id: 7, units: 48, image: { media_id: 22, url: 'https://cdn.example/film.mp4', kind: 'video' } },
+			],
+		}),
+		product(),
+		false,
+	).packs
+	assert.deepEqual(
+		packs.map((k) => [k.weightGrams, k.ownWeight, k.image]),
+		[
+			[6400, true, 'https://cdn.example/box.jpg'],
+			[12000, false, null],
+			// Only a picture: the engine sends none other, and an older one sends nothing.
+			[null, false, null],
+		],
+	)
+})
+
+test("a pack carries its own minimum in packs, null when it has none or the engine is older", () => {
+	const pack = { id: 5, name: 'Box of 12', units: 12, price: money(27000, 'INR'), own_price: true, available: 3, in_stock: true }
+	const packs = m.toVariant(variant({ packs: [{ ...pack, min_quantity: 4 }, { ...pack, id: 6, min_quantity: 1 }, { ...pack, id: 7, min_quantity: null }, { ...pack, id: 8 }] }), product(), false).packs
+	assert.deepEqual(packs.map((k) => k.minQuantity), [4, 1, null, null])
+})
+
+test("a pack line carries the pack's minimum; a single line and an older engine's say null", () => {
+	assert.equal(m.toCartLine(cartLine({ quantity: 4, pack_id: 5, pack_units: 12, pack_min_quantity: 4 })).packMinQuantity, 4)
+	assert.equal(m.toCartLine(cartLine({ quantity: 1, pack_id: 5, pack_units: 12, pack_min_quantity: 1 })).packMinQuantity, 1)
+	assert.equal(m.toCartLine(cartLine({ quantity: 2, pack_id: 5, pack_units: 12 })).packMinQuantity, null)
+	assert.equal(m.toCartLine(cartLine()).packMinQuantity, null)
 })
 
 test('a pack line in the bag and on the order says its pack and units; a single line says none (D485)', () => {
@@ -6926,5 +7075,177 @@ test('Braintree: checkout answers the Drop-in’s token, and the nonce is charge
 		assert.equal(charged.length, 2, 'no charge is asked for without a nonce')
 	} finally {
 		leaveBrowser()
+	}
+})
+
+test('a shopper downloads their own data and closes their own account, confirmed by password or code', async () => {
+	quoteBrowser({})
+	try {
+		globalThis.window.localStorage.setItem('gocommerce_token', 'tok')
+		const calls = []
+		let answer = { data: { orders: 2, carts: 1, modules: ['identity'] } }
+		let status = 200
+		const users = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			calls.push({ path, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined, auth: String(init.headers.Authorization) })
+			if (path === '/x/identity/me/export') return Response.json({ data: { account: { email: 'asha@example.com' }, orders: [], modules: {} } })
+			if (path === '/x/identity/me/close/code') return Response.json({ data: { expires_in_minutes: 10, phone: '••••3210' } }, { status: 202 })
+			return Response.json(answer, { status })
+		})
+
+		const data = await users.exportMyData()
+		assert.equal(data.account.email, 'asha@example.com', 'the document is handed over as the engine wrote it')
+		assert.deepEqual([calls[0].path, calls[0].method], ['/x/identity/me/export', 'GET'])
+		assert.match(calls[0].auth, /^Bearer /)
+
+		assert.deepEqual(await users.requestDeleteCode(), { expiresInMinutes: 10, codeLength: 4, phone: '••••3210' })
+		assert.deepEqual([calls[1].path, calls[1].method], ['/x/identity/me/close/code', 'POST'])
+
+		// A refusal keeps the session and says why, with the orders still to ship.
+		status = 409
+		answer = { error: { code: 'orders_open', message: 'Ship or cancel GC-7 first', details: { orders: ['GC-7'] } } }
+		await assert.rejects(users.deleteUser({ password: 'pw' }), (err) => {
+			assert.equal(err.name, 'GoCommerceError')
+			assert.deepEqual([err.status, err.code, err.details?.orders], [409, 'orders_open', ['GC-7']])
+			return true
+		})
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok', 'a refused close keeps the session')
+
+		// A wrong password or code is a 422: the shopper is still signed in and tries again.
+		status = 422
+		for (const [code, confirm] of [['wrong_password', { password: 'nope' }], ['invalid_code', { code: '0000' }]]) {
+			answer = { error: { code, message: 'not right' } }
+			await assert.rejects(users.deleteUser(confirm), (err) => {
+				assert.deepEqual([err.name, err.status, err.code], ['GoCommerceError', 422, code])
+				return true
+			})
+			assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok', `${code} keeps the session`)
+		}
+
+		// Nothing to confirm with is refused before any call, as is a bare id from another connector's habit.
+		const before = calls.length
+		for (const arg of [undefined, {}, { password: '', code: '  ' }, '42']) {
+			await assert.rejects(users.deleteUser(arg), (err) => {
+				assert.deepEqual([err.name, err.status, err.code], ['GoCommerceError', 400, 'validation'])
+				return true
+			})
+		}
+		assert.equal(calls.length, before, 'no request without a confirmation')
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), 'tok')
+
+		status = 200
+		answer = { data: { orders: 2, carts: 1, modules: ['identity'] } }
+		assert.deepEqual(await users.deleteUser({ code: ' 1234 ' }), { ordersAnonymised: 2 })
+		const close = calls.at(-1)
+		assert.deepEqual([close.path, close.method, close.body], ['/x/identity/me/close', 'POST', { code: '1234' }])
+		assert.equal(globalThis.window.localStorage.getItem('gocommerce_token'), null, 'closing ends the session here')
+
+		assert.equal(m.toUser({ id: 1, email: '', email_verified: false, name: '', phone: '+91', has_password: false, created_at: '', updated_at: '' }).hasPassword, false)
+		assert.equal(m.toUser({ id: 1, email: 'a@b', email_verified: true, name: '', phone: '', created_at: '', updated_at: '' }).hasPassword, true, 'an older engine reads as a password account')
+	} finally {
+		leaveBrowser()
+	}
+})
+
+// A browser with a cookie jar that keeps what script may write, and localStorage, behind /backend.
+function sessionBrowser(kept = {}) {
+	const jar = new Map()
+	globalThis.window = {
+		location: { origin: 'https://shop.test', hostname: 'shop.test', protocol: 'https:' },
+		localStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => (kept[k] = String(v)), removeItem: (k) => delete kept[k] },
+	}
+	globalThis.document = {
+		get cookie() {
+			return [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
+		},
+		set cookie(line) {
+			const [pair, ...attrs] = line.split(';')
+			const at = pair.indexOf('=')
+			const name = pair.slice(0, at).trim()
+			if (attrs.some((a) => /expires=Thu, 01 Jan 1970/i.test(a))) jar.delete(name)
+			else jar.set(name, pair.slice(at + 1).trim())
+		},
+	}
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: '/backend' })
+	return { jar, kept }
+}
+
+function leaveSessionBrowser() {
+	delete globalThis.window
+	delete globalThis.document
+	m.BaseService.setCredentials({ apiUrl: undefined, proxyPath: undefined })
+}
+
+const ada = { id: 9, email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace', phone: '', created_at: '', updated_at: '' }
+const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString()
+
+test('behind a proxy that keeps the session, the browser holds no token and asks the proxy to attach it', async () => {
+	const { jar, kept } = sessionBrowser()
+	const seen = []
+	try {
+		const svc = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			seen.push({ path, headers: init.headers })
+			// The storefront's proxy set the HttpOnly cookie and emptied the token.
+			if (path === '/backend/x/identity/login') return Response.json({ data: { token: '', expires_at: tomorrow(), record: ada } })
+			if (path === '/backend/x/identity/me/cart') return Response.json({ data: { id: 'cart_1' } })
+			if (path === '/backend/x/identity/logout') return new Response(null, { status: 204 })
+			return Response.json({ data: ada })
+		})
+		const me = await svc.login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(seen[0].headers[m.SESSION_HEADER], '0', 'the sign-in says the token may be kept by the proxy')
+		assert.equal(me.userId, '9')
+		assert.equal(kept.gocommerce_token, undefined, 'no token in localStorage')
+		assert.equal(jar.has('connect.sid'), false, 'no session cookie written by script')
+		assert.match(decodeURIComponent(jar.get('me')), /"userId":"9"/)
+		assert.equal(m.signedIn(), true)
+
+		await svc.getMe()
+		const read = seen.find((s) => s.path === '/backend/x/identity/me')
+		assert.equal(read.headers[m.SESSION_HEADER], '1')
+		assert.equal(read.headers.Authorization, undefined)
+
+		await svc.logout()
+		assert.equal(seen.find((s) => s.path === '/backend/x/identity/logout').headers[m.SESSION_HEADER], '1')
+		assert.equal(jar.has('me'), false)
+		assert.equal(m.signedIn(), false)
+		await assert.rejects(svc.getMe(), (err) => err.status === 401)
+	} finally {
+		leaveSessionBrowser()
+	}
+})
+
+test('an answer that still carries the token keeps it in the browser, as before', async () => {
+	const { jar, kept } = sessionBrowser()
+	try {
+		const svc = new m.UserService(async (url, init) => {
+			const path = new URL(String(url)).pathname
+			if (path === '/backend/x/identity/login') return Response.json({ data: { token: 'sess_7', expires_at: tomorrow(), record: ada } })
+			if (path === '/backend/x/identity/me') {
+				assert.equal(init.headers.Authorization, 'Bearer sess_7')
+				assert.equal(init.headers[m.SESSION_HEADER], '0', 'the bearer goes as it is; the proxy attaches nothing')
+			}
+			return Response.json({ data: path.endsWith('/me/cart') ? { id: 'c' } : ada })
+		})
+		await svc.login({ email: 'ada@example.com', password: 'pw' })
+		assert.equal(kept.gocommerce_token, 'sess_7')
+		assert.equal(jar.get('connect.sid'), 'sess_7')
+		await svc.getMe()
+	} finally {
+		leaveSessionBrowser()
+	}
+})
+
+test('a session the engine refuses signs the browser out, kept by the proxy or not', async () => {
+	const { jar } = sessionBrowser()
+	jar.set('me', encodeURIComponent(JSON.stringify({ userId: '9', role: 'USER' })))
+	try {
+		const svc = new m.UserService(async () => Response.json({ error: { message: 'unauthorized', code: 'unauthorized' } }, { status: 401 }))
+		assert.equal(m.signedIn(), true)
+		await assert.rejects(svc.getMe(), (err) => err.status === 401)
+		assert.equal(m.signedIn(), false)
+		assert.equal(jar.has('me'), false)
+	} finally {
+		leaveSessionBrowser()
 	}
 })

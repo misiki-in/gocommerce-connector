@@ -67,6 +67,34 @@ function variantImages(v: Variant): string[] {
 }
 
 /**
+ * The video files a variant nominates: a colour's outfit on film, uploaded to the store and
+ * sniffed as MP4 or WebM by the engine, which refuses a YouTube or Vimeo link on a variant.
+ */
+export function variantVideos(v: Variant): string[] {
+	const out: string[] = []
+	for (const m of arr(v.images)) {
+		const url = m.kind === 'video' ? mediaUrl(m.url) : null
+		if (url && !out.includes(url)) out.push(url)
+	}
+	return out
+}
+
+/**
+ * A variant's gallery, pictures and videos in the order the merchant put them: what the storefront
+ * swaps to when the colour is picked, and plays a video from. The thumbnail is never a video.
+ */
+function variantGallery(v: Variant): string[] {
+	const out: string[] = []
+	for (const m of arr(v.images)) {
+		const url = m.kind === 'image' || m.kind === 'video' ? mediaUrl(m.url) : null
+		if (url && !out.includes(url)) out.push(url)
+	}
+	// An engine from before the list sends the thumbnail alone.
+	for (const url of variantImages(v)) if (!out.includes(url)) out.push(url)
+	return out
+}
+
+/**
  * Every picture the public API offers for a product: the lead image, the
  * product's gallery (on the single product, D134), then each variant's.
  */
@@ -145,6 +173,17 @@ function minQuantityOf(raw: unknown): number {
 }
 
 /**
+ * A pack's own minimum, or null when it has none. Unlike a product's, 1 is a
+ * real answer here: the nearest minimum set replaces the farther ones, so a
+ * box with a minimum of 1 sells alone while singles go in fives.
+ */
+function setMinOf(raw: unknown): number | null {
+	if (raw === null || raw === undefined || raw === '') return null
+	const n = Number(raw)
+	return Number.isInteger(n) && n >= 1 ? n : null
+}
+
+/**
  * A variant's weight as the merchant entered it (D592): `{ weight: 1.5, weightUnit: 'L' }` for a
  * 1.5 litre bottle, not 1500 grams. The engine renders the stored grams in the variant's unit
  * ("500 ml", "1.5 L", "2 kg"), so the number and the unit are read off that and no conversion
@@ -214,8 +253,8 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		allowBackorder: v.active && v.continue_selling,
 		/** The merchant's stated ship-from day, YYYY-MM-DD, or null (D356). Show it as "Ships from", never as an arrival date. */
 		shipsFrom: v.ships_from || null,
-		/** This variant's own minimum order quantity, over its units alone (D592); 1 is no minimum. */
-		minQuantity: minQuantityOf(v.metadata?.min_quantity),
+		/** This variant's own minimum order quantity, over its units alone (D592), or null when it has none. Set, it replaces the product's, so 1 sells this variant singly. */
+		minQuantity: setMinOf(v.metadata?.min_quantity),
 		/** Whether the product's quantityPrices price this variant (D608); false keeps its own price at any quantity. */
 		quantityPriced: v.metadata?.quantity_pricing_off !== true,
 		active: v.active,
@@ -223,7 +262,9 @@ export function toVariant(v: Variant, p: Product, optionless: boolean) {
 		length: v.dimensions?.length_mm ?? null,
 		width: v.dimensions?.width_mm ?? null,
 		height: v.dimensions?.height_mm ?? null,
-		images: images.join(','),
+		/** Pictures and videos in the merchant's order; `videos` says which are videos. */
+		images: variantGallery(v).join(','),
+		videos: variantVideos(v),
 		img: images[0] ?? null,
 		image: images[0] ?? null,
 		thumbnail: images[0] ?? null,
@@ -246,8 +287,17 @@ function toPack(k: VariantPack) {
 		price: toMajor(k.price),
 		ownPrice: k.own_price,
 		sku: k.sku ?? null,
+		/** Null when the pack has none of its own: it is then sold under the variant's barcode. */
+		barcode: k.barcode || null,
 		available: k.available,
 		inStock: k.in_stock,
+		/** The pack's own minimum, in packs, or null when it has none. */
+		minQuantity: setMinOf(k.min_quantity),
+		/** One pack's weight in grams, the engine's shipping figure: its own when `ownWeight`, otherwise units × the variant's; null when neither is known. */
+		weightGrams: k.weight_grams ?? null,
+		ownWeight: k.own_weight === true,
+		/** The product picture to show when this pack is picked, or null to leave the gallery as it is. */
+		image: k.image?.kind === 'image' ? (mediaUrl(k.image.url) ?? null) : null,
 	}
 }
 
@@ -605,12 +655,14 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		minQuantity: minQuantityOf(l.min_quantity),
 		/** The minimum counts this product's lines together in any mix (D554): one line may sit below it. */
 		minQuantityMixed: l.min_quantity_mixed === true,
-		/** The line's variant's own minimum, over its units alone (D592); 1 is no minimum. Holds beside minQuantity. */
-		variantMinQuantity: minQuantityOf(l.variant_min_quantity),
+		/** The line's variant's own minimum, over its units alone (D592), or null when it has none. Set, it replaces minQuantity for this line, so 1 is a real "no minimum here". */
+		variantMinQuantity: setMinOf(l.variant_min_quantity),
 		/** The pack the line is bought as (D485), or null for single units. `qty` and `price` are then per pack. */
 		packId: l.pack_id ? str(l.pack_id) : null,
 		packName: l.pack_name || null,
 		packUnits: l.pack_units ?? null,
+		/** The pack's own minimum, in packs, or null when it has none. It replaces variantMinQuantity and minQuantity for this line. */
+		packMinQuantity: setMinOf(l.pack_min_quantity),
 		// The storefront's review step lists only lines marked for checkout. The
 		// engine checks a cart out whole, so every line is.
 		isSelectedForCheckout: true,
@@ -1002,6 +1054,8 @@ export function toUser(c: Customer) {
 		emailVerified: c.email_verified,
 		phone: c.phone || null,
 		phoneVerified: !!c.phone_verified,
+		// Unknown on an engine older than the close route: assume a password, the common case.
+		hasPassword: c.has_password ?? true,
 		firstName: firstName || '',
 		lastName: rest.join(' '),
 		name: c.name,

@@ -2,7 +2,7 @@ import type { Credentials } from '../config'
 import type { Envelope, Order } from '../engine'
 import { GoCommerceError } from '../errors'
 import { resolveRestLocally } from '../rest-guard'
-import { currentMe, placedOrder, rememberCartId, sessionToken, storedCartId } from '../browser'
+import { SESSION_HEADER, currentMe, inBrowser, placedOrder, rememberCartId, sessionHeaders, signedIn, storedCartId } from '../browser'
 
 /** Whether this store hides prices from guests (D449), set from the store record. */
 let membersPrices = false
@@ -140,16 +140,17 @@ export class BaseService {
 		const store = this.store
 		if (store) headers['X-Store'] = store
 		if (req.auth) {
-			const token = sessionToken()
-			if (!token) throw new GoCommerceError('Please sign in to continue.', 401, 'unauthorized')
-			headers.Authorization = `Bearer ${token}`
+			if (!signedIn()) throw new GoCommerceError('Please sign in to continue.', 401, 'unauthorized')
+			Object.assign(headers, sessionHeaders())
 		} else if (membersPrices && !headers.Authorization) {
 			// A signed-in shopper's reads carry their session too, only in a store whose engine answers
 			// a read with no session without prices (GoCommerce D449): every other store's reads stay
 			// as they were, with no extra preflight.
-			const token = sessionToken()
-			if (token) headers.Authorization = `Bearer ${token}`
+			Object.assign(headers, sessionHeaders())
 		}
+		// Through the storefront's proxy, say this connector does without the token, so a proxy that
+		// keeps the session in an HttpOnly cookie takes it out of sign-in answers (browser.ts).
+		if (this.creds.proxyPath && inBrowser() && !headers[SESSION_HEADER]) headers[SESSION_HEADER] = '0'
 
 		const init: RequestInit = {
 			method: req.method ?? 'GET',
@@ -215,7 +216,7 @@ export class BaseService {
 	 */
 	protected async orderToken(number: string): Promise<string | undefined> {
 		const kept = placedOrder(number)?.token
-		if (kept || !sessionToken()) return kept
+		if (kept || !signedIn()) return kept
 		return (await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })).access_token
 	}
 
@@ -239,7 +240,7 @@ export class BaseService {
 	 */
 	protected async syncAccountCart(): Promise<string | null> {
 		let id = storedCartId()
-		if (!sessionToken()) return id
+		if (!signedIn()) return id
 		BaseService.accountCartSynced = true
 		try {
 			const cart = await this.data<{ id?: string } | null>('/x/identity/me/cart', {

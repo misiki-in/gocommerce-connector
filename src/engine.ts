@@ -76,8 +76,17 @@ export type VariantPack = {
 	price: Money
 	own_price: boolean
 	sku?: string
+	/** The pack's own barcode; absent when the store gave it none, and the variant's applies. */
+	barcode?: string
 	available: number
 	in_stock: boolean
+	/** The pack's own minimum, in packs; null or absent when it has none, and absent from engines before it existed. */
+	min_quantity?: number | null
+	/** One pack's weight in grams: its own when own_weight, otherwise units × the variant's; absent when neither is known. */
+	weight_grams?: number
+	own_weight?: boolean
+	/** The product picture shown when this pack is picked; absent when it has none. */
+	image?: { media_id: number; url: string; kind: string; alt?: string }
 }
 
 export type ProductOption = {
@@ -192,6 +201,8 @@ export type CartLine = {
 	pack_id?: number
 	pack_name?: string
 	pack_units?: number
+	/** The pack's own minimum, in packs, on a line bought by the pack; absent when it has none. It replaces the variant's and the product's. */
+	pack_min_quantity?: number
 }
 
 /** One file of one paid order line, as its buyer sees it (ext/digital, D254). */
@@ -806,6 +817,8 @@ export type Customer = {
 	email_verified: boolean
 	/** The phone was proved with a code and signs in to this account (D118). */
 	phone_verified?: boolean
+	/** Closing the account confirms with the password; without one, with a texted code. Absent on an older engine. */
+	has_password?: boolean
 	name: string
 	phone: string
 	created_at: string
@@ -815,6 +828,19 @@ export type Customer = {
 }
 
 export type AuthResponse = { token: string; expires_at: string; record: Customer }
+
+/** `POST /x/identity/me/close`: what closing the account erased. */
+export type AccountErasure = { orders: number; carts: number; modules: string[] }
+
+/** `POST /x/identity/me/close/code`: where the code went, all but the last four digits masked. */
+export type CloseCode = { expires_in_minutes: number; code_length?: number; phone: string }
+
+/**
+ * The 202 a texted or emailed code answers with. `code_length` is how many digits the code has;
+ * an engine from before six-digit codes leaves it out, and its codes are four, so the services
+ * read it as `code_length ?? 4`.
+ */
+export type CodeSent = { expires_in_minutes: number; code_length?: number }
 
 export type IdentityAddress = {
 	id: number

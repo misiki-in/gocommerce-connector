@@ -1,8 +1,8 @@
-import type { CheckoutResult, DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
+import type { CheckoutResult, CodeSent, DigitalDownload, Order, OrderFileRecord, OrderMessage, OrderMessages, Product, ReplacementRequest } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toCheckoutResult, toOrder, toOrderMessage, toReplacementRequest } from '../map'
 import { toMajor } from '../money'
-import { inBrowser, placedOrder, placedOrderForCart, rememberOrder, sessionToken } from '../browser'
+import { inBrowser, placedOrder, placedOrderForCart, rememberOrder, signedIn } from '../browser'
 import { BaseService, emptyPage, mediaUrl, toPage } from './base.service'
 import { StoreFacts } from './facts'
 import { toOrderFile } from './order-file-service'
@@ -115,7 +115,7 @@ export class OrderService extends BaseService {
 			const moved = checked && (checked.payment_status !== order.payment_status || (part && checked.advance_paid === 'true'))
 			return this.withInvoice(await this.withReturnOffer(moved ? await read() : order), kept.token)
 		}
-		if (sessionToken()) {
+		if (signedIn()) {
 			const order = await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(number)}`, { auth: true })
 			return this.withInvoice(order, order.access_token)
 		}
@@ -133,7 +133,7 @@ export class OrderService extends BaseService {
 	 * Signed out, or an order this account does not hold, it is the token's copy as it was.
 	 */
 	private async withReturnOffer(order: Order): Promise<Order> {
-		if (order.replacement || !sessionToken()) return order
+		if (order.replacement || !signedIn()) return order
 		const mine = await this.data<Order>(`/x/identity/me/orders/${encodeURIComponent(order.number)}`, { auth: true }).catch(() => null)
 		return mine?.replacement ? { ...order, replacement: mine.replacement } : order
 	}
@@ -458,16 +458,16 @@ export class OrderService extends BaseService {
 	}
 
 	/**
-	 * Sends a 4-digit code to the email or phone on the order, when `contact`
-	 * is that email or phone. The engine answers the same either way, so this
+	 * Sends a code to the email or phone on the order, when `contact` is that
+	 * email or phone; `codeLength` is its digits (six, or four from an older engine). The engine answers the same either way, so this
 	 * resolves whether or not anything was sent.
 	 */
 	async requestOrderCode({ orderNo, contact }: { orderNo: string; contact: string }) {
-		const res = await this.data<{ expires_in_minutes: number }>(
+		const res = await this.data<CodeSent>(
 			`/api/orders/${encodeURIComponent(orderNo.trim())}/code`,
 			{ method: 'POST', body: { contact: contact.trim() } },
 		)
-		return { expiresInMinutes: res?.expires_in_minutes ?? 10 }
+		return { expiresInMinutes: res?.expires_in_minutes ?? 10, codeLength: res?.code_length ?? 4 }
 	}
 
 	/**
