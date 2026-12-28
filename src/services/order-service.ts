@@ -11,14 +11,45 @@ import { toOrderFile } from './order-file-service'
  * The gateways whose webhook a store sets up by hand, so it can be missing. An order still pending
  * is later cancelled with no word to the gateway, and a paid one would go with it, so reading an
  * order this browser placed asks the gateway too. The engine limits how often it passes that on.
- * PayPal's route also captures a payment the shopper approved, which is the webhook's job otherwise.
+ * PayPal's route also captures a payment the shopper approved, which is the webhook's job otherwise,
+ * and so do the pay-later gateways' `complete` routes (Klarna, Afterpay, Affirm, Zip).
+ *
+ * Each takes the checkout's own `reference`, kept with the order: every one of these packages
+ * answers its checkout with the id its route asks for. An engine that names the route in the
+ * checkout's answer (`client_data.verify_url`) is followed instead, so a gateway added there later
+ * needs no entry here. Easebuzz and PayTabs post the shopper back to the engine itself, which checks
+ * the payment before sending them on, so there is nothing for the page to ask.
  */
-const VERIFY: Record<string, (reference: string) => string> = {
+const VERIFY: Record<string, (reference: string, back: URLSearchParams | null) => string> = {
 	paystack: (r) => `/x/payments-paystack/transactions/${r}/verify`,
 	flutterwave: (r) => `/x/payments-flutterwave/transactions/${r}/verify`,
 	cashfree: (r) => `/x/payments-cashfree/orders/${r}/verify`,
 	phonepe: (r) => `/x/payments-phonepe/orders/${r}/verify`,
 	paypal: (r) => `/x/payments-paypal/orders/${r}/capture`,
+	mollie: (r) => `/x/payments-mollie/payments/${r}/verify`,
+	square: (r) => `/x/payments-square/orders/${r}/verify`,
+	authorizenet: (r) => `/x/payments-authorizenet/payments/${r}/verify`,
+	checkoutcom: (r) => `/x/payments-checkoutcom/sessions/${r}/verify`,
+	mercadopago: (r) => `/x/payments-mercadopago/preferences/${r}/verify`,
+	xendit: (r) => `/x/payments-xendit/invoices/${r}/verify`,
+	tap: (r) => `/x/payments-tap/charges/${r}/verify`,
+	tabby: (r) => `/x/payments-tabby/payments/${r}/verify`,
+	tamara: (r) => `/x/payments-tamara/orders/${r}/verify`,
+	simpl: (r) => `/x/payments-simpl/transactions/${r}/verify`,
+	klarna: (r) => `/x/payments-klarna/sessions/${r}/complete`,
+	// A shopper who backed out comes back with status=CANCELLED, which tells the engine not to capture.
+	afterpay: (r, back) => {
+		const status = back && back.get('orderToken') === decodeURIComponent(r) ? back.get('status') : null
+		return `/x/payments-afterpay/checkouts/${r}/complete${status ? `?status=${encodeURIComponent(status)}` : ''}`
+	},
+	affirm: (r) => `/x/payments-affirm/checkouts/${r}/complete`,
+	zip: (r) => `/x/payments-zip/checkouts/${r}/complete`,
+}
+
+/** The page's own query, which some gateways add to on the way back; none on the server. */
+const returnQuery = (): URLSearchParams | null => {
+	const search = (globalThis as { window?: { location?: { search?: string } } }).window?.location?.search
+	return typeof search === 'string' ? new URLSearchParams(search) : null
 }
 
 /**
@@ -69,12 +100,16 @@ export class OrderService extends BaseService {
 			// A part-paid order's advance is its gateway's to check, and once it is in there is nothing
 			// left online (D297); its payment_status stays pending while the cash is due.
 			const part = order.partial_cod
-			const verify = VERIFY[part?.gateway ?? order.payment_provider]
-			if (!verify || !kept.reference || !['pending', 'failed'].includes(order.payment_status) || part?.advance_paid) {
+			const gateway = part?.gateway ?? order.payment_provider
+			// The engine's own route for this payment, while the order is still the one it was named for.
+			const named = kept.verify && !part && (!kept.provider || kept.provider === gateway) ? kept.verify : undefined
+			const route = VERIFY[gateway]
+			const verify = named ? () => named : route ? (r: string) => route(r, returnQuery()) : undefined
+			if (!verify || !(kept.reference || named) || !['pending', 'failed'].includes(order.payment_status) || part?.advance_paid) {
 				return this.withInvoice(await this.withReturnOffer(order), kept.token)
 			}
 			// A failed check leaves the order as it read; the webhook may still settle it.
-			const checked = await this.data<{ payment_status: string; advance_paid?: string }>(verify(encodeURIComponent(kept.reference)), {
+			const checked = await this.data<{ payment_status: string; advance_paid?: string }>(verify(encodeURIComponent(kept.reference ?? '')), {
 				method: 'POST',
 			}).catch(() => null)
 			const moved = checked && (checked.payment_status !== order.payment_status || (part && checked.advance_paid === 'true'))
