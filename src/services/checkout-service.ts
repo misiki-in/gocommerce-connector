@@ -389,6 +389,7 @@ export class CheckoutService extends BaseService {
 				pickup: extras.pickup ? true : undefined,
 				gift_wrap: extras.giftWrap ? true : undefined,
 				store_credit_minor: extras.storeCredit ? toMinor(extras.storeCredit, currency) : undefined,
+				points: extras.points || undefined,
 				shipping_rate_id: !extras.pickup && extras.shippingRateId ? Number(extras.shippingRateId) : undefined,
 				method: code || undefined,
 				email: email || undefined,
@@ -467,6 +468,7 @@ export class CheckoutService extends BaseService {
 			...(extras.pickup ? { pickup: true } : {}),
 			...(extras.giftWrap ? { gift_wrap: true } : {}),
 			...(extras.storeCredit ? { store_credit_minor: toMinor(extras.storeCredit, currency) } : {}),
+			...(extras.points ? { points: extras.points } : {}),
 			...(extras.deliverySlot && !extras.pickup
 				? { delivery_slot: { date: extras.deliverySlot.date, window: extras.deliverySlot.window } }
 				: {}),

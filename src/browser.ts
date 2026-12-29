@@ -361,6 +361,8 @@ export type CartExtras = {
 	table?: string
 	/** How much store credit the signed-in shopper asked to use (D488), in major units; the engine takes no more than they hold. */
 	storeCredit?: number
+	/** How many reward points the signed-in shopper asked to spend (D454); the engine spends no more than it allows. */
+	points?: number
 	/** The delivery day and window chosen (D435), sent with checkout; the engine checks and counts it. */
 	deliverySlot?: { date: string; window: string } | null
 	/** The store's checkout questions, answered: question words to answer (D271). */
