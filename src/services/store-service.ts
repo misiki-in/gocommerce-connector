@@ -268,6 +268,9 @@ export class StoreService extends BaseService {
 				// Not isMultiVendor: that also offers shoppers "Join as a vendor", and a
 				// GoCommerce store creates its sellers itself (D308).
 				marketplace: flag(sellers),
+				// The "Join as a vendor" page and its links: open while the store's marketplace
+				// plugin is on, before it has a seller, since that is when it needs applicants.
+				vendorApplications: flag(plugins.has('marketplace')),
 				// D418: checkout leaves out its free-delivery banner and a zero Shipping line.
 				hideFreeDelivery: flag(plugins.has('hide-free-delivery')),
 				// D484: an order's "Order again" button and the quick-order page. The engine

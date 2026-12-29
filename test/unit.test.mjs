@@ -7249,3 +7249,71 @@ test('a session the engine refuses signs the browser out, kept by the proxy or n
 		leaveSessionBrowser()
 	}
 })
+
+test('a seller applies through the engine, and the password Litekart sent stays behind', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const seen = []
+	const svc = new m.AuthService(async (url, init) => {
+		seen.push({ url: String(url), method: init?.method, body: JSON.parse(init?.body ?? 'null') })
+		return Response.json({ data: { received: true, name: 'Harbour Pottery', status: 'pending' } }, { status: 201 })
+	})
+	const out = await svc.joinAsVendor({
+		firstName: 'Asha',
+		lastName: 'Rao',
+		businessName: ' Harbour Pottery ',
+		email: 'asha@harbour.example',
+		phone: '+91 98765 43210',
+		about: 'Hand-thrown pottery',
+		password: 'secret-password',
+		role: 'vendor',
+		origin: 'https://shop.example',
+	})
+	assert.deepEqual(out, { received: true, name: 'Harbour Pottery', status: 'pending' })
+	assert.equal(seen.length, 1)
+	assert.equal(seen[0].url, 'http://engine.test/api/vendors/applications')
+	assert.equal(seen[0].method, 'POST')
+	assert.deepEqual(seen[0].body, {
+		name: 'Harbour Pottery',
+		contact_name: 'Asha Rao',
+		email: 'asha@harbour.example',
+		phone: '+91 98765 43210',
+		about: 'Hand-thrown pottery',
+	})
+	assert.ok(!JSON.stringify(seen[0].body).includes('secret-password'), 'no password leaves the browser')
+})
+
+test('a seller application says plainly when the store takes none, and passes the engine’s reasons on', async () => {
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test', proxyPath: undefined, baseDomain: undefined })
+	const answer = { status: 404, body: { error: { code: 'not_found', message: 'no route for POST /api/vendors/applications' } } }
+	const svc = new m.AuthService(async () => Response.json(answer.body, { status: answer.status }))
+	const form = { contactName: 'Asha Rao', businessName: 'Harbour', email: 'asha@harbour.example', phone: '9876543210' }
+	await assert.rejects(svc.joinAsVendor(form), (err) => err.status === 404 && /not taking seller applications/.test(err.message))
+
+	answer.status = 400
+	answer.body = { error: { code: 'validation', message: 'email is not a valid address' } }
+	await assert.rejects(svc.joinAsVendor(form), (err) => err.status === 400 && /email is not a valid address/.test(err.message))
+
+	answer.status = 429
+	answer.body = { error: { code: 'rate_limited', message: 'too many applications from here; try again in 40 minutes' } }
+	await assert.rejects(svc.joinAsVendor(form), (err) => err.status === 429 && /40 minutes/.test(err.message))
+})
+
+test('the join-as-vendor page opens with the marketplace plugin, before the store has a seller', async () => {
+	m.clearStoreCache()
+	m.BaseService.setCredentials({ apiUrl: 'http://engine.test/', proxyPath: undefined, baseDomain: undefined })
+	m.setStaticStore(() => ({ id: 'from_config', name: 'Shop', plugins: {} }))
+	let plugins = [{ key: 'marketplace', title: 'Other sellers (marketplace)', settings: {} }]
+	const svc = new m.StoreService(async (url) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/checkout') return Response.json({ data: { currency: 'INR', methods: [] } })
+		if (u.pathname === '/api/plugins') return Response.json({ data: plugins })
+		return Response.json({ data: [] })
+	})
+	const on = await svc.getStoreByIdOrDomain()
+	assert.deepEqual(on.plugins.vendorApplications, { active: true })
+	assert.deepEqual(on.plugins.marketplace, { active: false }, 'no seller yet, so no seller pages')
+
+	m.clearStoreCache()
+	plugins = []
+	assert.deepEqual((await svc.getStoreByIdOrDomain()).plugins.vendorApplications, { active: false })
+})
