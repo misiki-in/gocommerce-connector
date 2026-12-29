@@ -283,8 +283,51 @@ export class UserService extends BaseService {
 		throw new NotSupportedError('UserService', 'checkEmail', 'the engine does not say which addresses have accounts')
 	}
 
-	async joinAsVendor(): Promise<never> {
-		throw new NotSupportedError('UserService', 'joinAsVendor', 'sellers are invited by the store')
+	/**
+	 * A seller's application to sell on this store. The engine keeps it as a
+	 * pending vendor for the owner to approve, and answers 404 while the store's
+	 * marketplace is off. No account is made: a `password`, which Litekart's form
+	 * sent, is not passed on, and the owner opens the seller's login on approval.
+	 */
+	async joinAsVendor({
+		businessName,
+		contactName,
+		firstName,
+		lastName,
+		email,
+		phone,
+		about,
+	}: {
+		businessName: string
+		contactName?: string
+		firstName?: string
+		lastName?: string
+		email: string
+		phone: string
+		about?: string
+		password?: string
+		role?: string
+		origin?: string
+	}): Promise<{ received: boolean; name: string; status: string }> {
+		const contact = String(contactName ?? [firstName, lastName].filter(Boolean).join(' ')).trim()
+		try {
+			return await this.data<{ received: boolean; name: string; status: string }>('/api/vendors/applications', {
+				method: 'POST',
+				body: {
+					name: String(businessName ?? '').trim(),
+					contact_name: contact,
+					email: String(email ?? '').trim(),
+					phone: String(phone ?? '').trim(),
+					...(about?.trim() ? { about: about.trim() } : {}),
+				},
+			})
+		} catch (err) {
+			// An engine from before the route, or a store with the marketplace off.
+			if (err instanceof GoCommerceError && err.status === 404) {
+				throw new GoCommerceError('This store is not taking seller applications.', 404, 'not_found')
+			}
+			throw err
+		}
 	}
 
 	protected async signedIn(auth: AuthResponse) {
