@@ -301,6 +301,8 @@ export class StoreService extends BaseService {
 				isWishlist: { ...basePlugins.isWishlist, ...flag(plugins.has('wishlist')) },
 				// Refer a friend (D468): the account menu offers the shopper's code page while it is on.
 				referrals: flag(plugins.has('referrals')),
+				// Reward points (D454): the account's points page and checkout's "use my points".
+				rewardPoints: flag(plugins.has('reward-points')),
 				// The corner button and the contact page's WhatsApp card read the number from
 				// here; the engine's plugin holds it, in international digits.
 				whatsappChatButton: {

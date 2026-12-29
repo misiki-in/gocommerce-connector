@@ -1,4 +1,4 @@
-import type { AccountErasure, AuthResponse, CloseCode, CodeSent, Customer, Order, StoreCreditAccount } from '../engine'
+import type { AccountErasure, AuthResponse, CloseCode, CodeSent, Customer, Order, PointsAccount, StoreCreditAccount } from '../engine'
 import { GoCommerceError, NotSupportedError } from '../errors'
 import { toOrder, toUser } from '../map'
 import { toMajor } from '../money'
@@ -160,6 +160,43 @@ export class UserService extends BaseService {
 			body: { number: String(number), token: proof },
 		})
 		return toOrder(order)
+	}
+
+	/**
+	 * The signed-in shopper's reward points (D454): what they can spend now, what waits on a return
+	 * window, the balance's value at the store's rate (null while points cannot be spent), when it
+	 * lapses if nothing moves (null when it does not), and a page of history, newest first. Points are
+	 * kept against a confirmed email; an unconfirmed account reads none. `on` is false while the store
+	 * has points off, or on an engine without them. Spend them at checkout with
+	 * `cartService.updateCart2({ points })`.
+	 */
+	async rewardPoints({ limit = 20, offset = 0 }: { limit?: number; offset?: number } = {}) {
+		let r: PointsAccount
+		try {
+			r = await this.account<PointsAccount>(`/x/identity/me/points?limit=${limit}&offset=${offset}`, { auth: true })
+		} catch (err) {
+			if (err instanceof GoCommerceError && err.status === 404)
+				return { on: false, balance: 0, pending: 0, value: null, currency: '', expiresAt: null, total: 0, entries: [] }
+			throw err
+		}
+		return {
+			on: r.enabled === true,
+			balance: r.balance ?? 0,
+			pending: r.pending ?? 0,
+			value: r.value ? toMajor(r.value) : null,
+			currency: r.value?.currency ?? '',
+			expiresAt: r.expires_at ?? null,
+			total: r.total ?? 0,
+			entries: (r.entries ?? []).map((e) => ({
+				id: String(e.id),
+				kind: e.kind,
+				points: e.points,
+				pending: e.pending,
+				reason: e.reason,
+				orderNo: e.order_number || null,
+				createdAt: e.created_at,
+			})),
+		}
 	}
 
 	/**

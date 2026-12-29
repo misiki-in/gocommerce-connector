@@ -4251,6 +4251,7 @@ test('a quote asks the engine with what checkout sends, and its figures arrive i
 			giftWrap: null,
 			giftCard: null,
 			storeCredit: null,
+			points: null,
 			roundOff: null,
 			partialCod: null,
 			total: 1151.19,
@@ -4835,7 +4836,7 @@ test('a total that moved since the quote is refused with the new figures, and co
 		const changes = []
 		svc.expectTotal({ cartId: 'cart_q', total: 1151, onChange: (...args) => changes.push(args) })
 		const refused = await svc.checkoutCOD({ cartId: 'cart_q' }).catch((e) => e)
-		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, storeCredit: null, roundOff: null, total: 1201, partialCod: null }
+		const figures = { subtotal: 1000, shippingCharges: 150, shippingMethod: 'Express', discount: 0, coupon: null, tax: 51, taxIncluded: false, codCharges: 0, giftWrap: null, giftCard: null, storeCredit: null, points: null, roundOff: null, total: 1201, partialCod: null }
 		const sentence = 'Your total changed to ₹1,201. Check the new total and confirm again.'
 		assert.deepEqual([refused.status, refused.message, refused.details], [409, sentence, figures])
 		assert.deepEqual(changes, [[figures, sentence]])
@@ -6694,6 +6695,58 @@ test('an exchange at another price shows the difference, and paying it goes as t
 		delete globalThis.window
 		delete globalThis.document
 		m.BaseService.setCredentials({ apiUrl: undefined })
+	}
+})
+
+test('reward points: the balance and history are read, what the shopper asks to spend goes to the quote and checkout, and the order says what they paid (D454)', async () => {
+	quoteBrowser({ ...shopper, points: 120 })
+	const asked = []
+	let placed
+	const svc = new m.CheckoutService(async (url, init) => {
+		const u = new URL(String(url))
+		if (u.pathname === '/api/carts/cart_q') return quoteCart('asha@example.com')
+		if (u.pathname === '/api/checkout/quote') {
+			asked.push(JSON.parse(init.body))
+			return Response.json({ data: { subtotal: inr(100000), shipping: inr(0), discount: null, tax: inr(0), tax_inclusive: true, payment_fee: inr(0), points: { used: 100, amount: inr(10000) }, total: inr(90000) } })
+		}
+		if (u.pathname === '/api/checkout/cod') {
+			placed = JSON.parse(init.body)
+			const order = { ...cashfreeOrder, payment_provider: 'cod', total: inr(90000), points: inr(10000), points_used: 100, points_earned: { earned: 45, pending: true } }
+			return Response.json({ data: { order, payment: { kind: 'none', provider: 'cod' } } })
+		}
+		return Response.json({ data: [] })
+	})
+	try {
+		const quote = await svc.getQuote({ method: 'COD' })
+		assert.equal(asked[0].points, 120, 'the ask goes as made; the engine decides how many it takes')
+		assert.deepEqual([quote.points, quote.total], [{ used: 100, amount: 100 }, 900])
+		const res = await svc.checkout('cod')
+		assert.equal(placed.points, 120)
+		assert.deepEqual([res.order.pointsAmount, res.order.pointsUsed, res.order.pointsEarned], [100, 100, { points: 45, pending: true }])
+		assert.deepEqual([m.toOrder(cashfreeOrder).pointsAmount, m.toOrder(cashfreeOrder).pointsEarned, m.toCheckoutQuote({ total: inr(100) }).points], [0, null, null], 'none spent reads as none')
+
+		globalThis.window.localStorage.setItem('gocommerce_token', 'tok')
+		let status = 200
+		let enabled = true
+		const users = new m.UserService(async (url, init) => {
+			const u = new URL(String(url))
+			assert.equal(u.pathname, '/x/identity/me/points')
+			assert.deepEqual([u.searchParams.get('limit'), u.searchParams.get('offset')], ['20', '40'])
+			assert.match(String(init.headers.Authorization), /^Bearer /)
+			if (status === 404) return Response.json({ error: { code: 'not_found', message: 'no route for GET /x/identity/me/points' } }, { status: 404 })
+			return Response.json({ data: { enabled, email: 'asha@example.com', balance: 250, pending: 45, value: inr(2500), total: 41, expires_at: '2027-06-01T00:00:00Z',
+				entries: [{ id: 7, kind: 'earn', points: 45, pending: true, reason: '', order_id: 5, order_number: 'GC-5', created_at: '2026-12-01T00:00:00Z' }] } })
+		})
+		assert.deepEqual(await users.rewardPoints({ offset: 40 }), {
+			on: true, balance: 250, pending: 45, value: 25, currency: 'INR', expiresAt: '2027-06-01T00:00:00Z', total: 41,
+			entries: [{ id: '7', kind: 'earn', points: 45, pending: true, reason: '', orderNo: 'GC-5', createdAt: '2026-12-01T00:00:00Z' }],
+		})
+		enabled = false
+		assert.equal((await users.rewardPoints({ offset: 40 })).on, false, 'the store has points off')
+		status = 404
+		assert.deepEqual(await users.rewardPoints({ offset: 40 }), { on: false, balance: 0, pending: 0, value: null, currency: '', expiresAt: null, total: 0, entries: [] })
+	} finally {
+		leaveBrowser()
 	}
 })
 

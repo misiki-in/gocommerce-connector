@@ -327,6 +327,13 @@ export class CartService extends BaseService {
 		 * up to `userService.storeCredit().balance`; checkout's quote says what it took. 0 or null stops using it.
 		 */
 		storeCredit?: number | null
+		/**
+		 * Reward points to spend (D454), for a signed-in shopper with a confirmed email: up to
+		 * `userService.rewardPoints().balance`. The engine spends no more than the balance or the
+		 * store's share of the order, and refuses fewer than the store's minimum; checkout's quote
+		 * says how many it took and what they paid. 0 or null stops spending them.
+		 */
+		points?: number | null
 		/** The delivery day and window chosen from checkout.getDeliverySlots (D435); null clears it. */
 		deliverySlot?: { date: string; window: string } | null
 		/** Answers to the store's checkout questions, by the question's words (D271). */
@@ -361,6 +368,7 @@ export class CartService extends BaseService {
 		if (args.giftWrap !== undefined) patch.giftWrap = args.giftWrap || undefined
 		if (args.table !== undefined) patch.table = args.table?.trim().slice(0, 40) || undefined
 		if (args.storeCredit !== undefined) patch.storeCredit = args.storeCredit && args.storeCredit > 0 ? args.storeCredit : undefined
+		if (args.points !== undefined) patch.points = args.points && args.points > 0 ? Math.floor(args.points) : undefined
 		if (args.deliverySlot !== undefined) patch.deliverySlot = args.deliverySlot || undefined
 		if (args.answers !== undefined) patch.answers = args.answers
 		if (args.phone !== undefined) patch.phone = args.phone || undefined

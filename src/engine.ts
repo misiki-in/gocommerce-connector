@@ -502,6 +502,11 @@ export type Order = {
 	/** What store credit paid (D488), beside `total` as `gift_card` is, and how much of it has gone back on a cancel or refund. */
 	store_credit?: Money
 	store_credit_returned?: Money
+	/** What reward points paid (D454), beside `total` as `gift_card` is, and how many were spent. */
+	points?: Money
+	points_used?: number
+	/** What the order earned in points (D454), on a single order and only when it earned any; `pending` until its return window has passed. */
+	points_earned?: { earned: number; pending: boolean } | null
 	/** The coupon this order earned its buyer for their next order (D492), once issued. Only on a single order. */
 	next_order_coupon?: NextOrderCoupon | null
 	/** On the shopper's copy (D493): Meta counts this cash-on-delivery sale on delivery, so the pixel must not fire Purchase. */
@@ -576,6 +581,22 @@ export type NextOrderCoupon = {
 	active: boolean
 }
 
+/**
+ * The signed-in shopper's reward points (D454), newest entry first. `balance` can be spent now,
+ * `pending` waits on its orders' return window; `value` is the balance at the store's rate, absent
+ * while points cannot be spent. `expires_at` is when the balance lapses if nothing moves.
+ */
+export type PointsAccount = {
+	enabled: boolean
+	email: string
+	balance: number
+	pending: number
+	value?: Money
+	entries: { id: number; kind: string; points: number; pending: boolean; reason: string; order_id?: number; order_number?: string; created_at: string }[] | null
+	total: number
+	expires_at?: string
+}
+
 /** The signed-in shopper's store credit (D488), newest entry first. */
 export type StoreCreditAccount = {
 	email: string
@@ -643,6 +664,8 @@ export type CheckoutQuote = {
 	gift_wrap?: Money
 	/** What a gift card on the cart pays (D250); `total` is what is left for the payment method. */
 	gift_card?: { last4: string; amount: Money } | null
+	/** What the signed-in shopper's reward points pay (D454), present only when some are spent: how many, and their value. Before the gift card. */
+	points?: { used: number; amount: Money } | null
 	/** What the signed-in shopper's store credit pays (D488), present only when some is used; after the gift card. */
 	store_credit?: Money
 	/** What rounding the total to a whole unit adds (D576), after every balance; negative when it takes some off. */

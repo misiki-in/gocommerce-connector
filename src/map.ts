@@ -729,6 +729,8 @@ export function toCart(
 		giftWrap: extras.giftWrap === true,
 		/** Store credit asked for (D488), in major units; the quote's `storeCredit` is what it pays. Null when none. */
 		storeCredit: extras.storeCredit ?? null,
+		/** Reward points asked to spend (D454); the quote's `points` is what they pay. Null when none. */
+		points: extras.points ?? null,
 		/** The delivery slot chosen (D435), with its label; null when none. */
 		deliverySlot: extras.deliverySlot ? withSlotLabel(extras.deliverySlot) : null,
 		/** The shopper's note for the order (D345), kept on the engine's cart. Empty when none. */
@@ -882,6 +884,11 @@ export function toOrder(o: Order) {
 		/** What store credit paid (D488), beside `total` like `giftCardAmount`; and how much of it went back on a cancel or refund. */
 		storeCreditAmount: toMajor(o.store_credit),
 		storeCreditReturned: toMajor(o.store_credit_returned),
+		/** What reward points paid (D454), beside `total` like `giftCardAmount`, and how many were spent. */
+		pointsAmount: toMajor(o.points),
+		pointsUsed: o.points_used ?? 0,
+		/** What the order earned in points (D454); `pending` until its return window has passed. Null when it earned none. */
+		pointsEarned: o.points_earned ? { points: o.points_earned.earned, pending: o.points_earned.pending } : null,
 		coupon: code ? { code } : null,
 		/**
 		 * The coupon this order earned for the buyer's next order (D492), once issued: `percent` or
@@ -1160,6 +1167,8 @@ export function toCheckoutQuote(q: CheckoutQuote) {
 		giftCard: q.gift_card ? { last4: q.gift_card.last4, amount: toMajor(q.gift_card.amount) } : null,
 		/** What the shopper's store credit pays (D488); null when none is used. */
 		storeCredit: q.store_credit ? toMajor(q.store_credit) : null,
+		/** What the shopper's reward points pay (D454): how many the engine spent and their value. Null when none. */
+		points: q.points?.used ? { used: q.points.used, amount: toMajor(q.points.amount) } : null,
 		/** The store's Round Off (D576), already inside `total`; negative when it takes some off, null when none. */
 		roundOff: q.round_off ? toMajor(q.round_off) : null,
 		total: toMajor(q.total),
