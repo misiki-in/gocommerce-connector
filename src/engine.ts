@@ -978,7 +978,7 @@ export type SearchResult = {
 	total: number
 	limit: number
 	offset: number
-	/** Meilisearch did not answer: search the product listing instead. */
+	/** The search service did not answer, or Algolia was asked to sort: search the product listing instead. */
 	unavailable?: boolean
 }
 
