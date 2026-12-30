@@ -119,19 +119,21 @@ const quote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"
 /**
  * One shelf of products, from whichever engine route can answer the question.
  *
- * - Words, with no tag, vendor, type or attribute ticked, on a store with the
- *   Meilisearch plugin on: its index, which forgives typos, with the facet
- *   rail the database counts for the same words.
+ * - Words, with no tag, vendor, type or attribute ticked, on a store with a
+ *   search plugin on (Meilisearch, Algolia or Typesense, in that order: see
+ *   `SEARCH_PROVIDERS`): its index, which forgives typos, with the facet rail
+ *   the database counts for the same words.
  * - Asked for facets: `GET /api/products?facets=1`, which answers every filter,
  *   the category and the sort on its own (D130).
  * - A category, no reordering: `GET /api/categories/{slug}`, which sells the
  *   category and its descendants.
  * - A search or the whole shop, no reordering: `GET /api/products?q=`.
- * - Any sort but newest, or a price range: the Meilisearch module, when it is
+ * - Any sort but newest, or a price range: the search module, when one is
  *   installed and configured. Without it the shelf comes back in the engine's
  *   order with `sorted: false`, rather than failing or pretending.
  *
- * Whenever the index cannot answer (Meilisearch down), the database does.
+ * Whenever the index cannot answer (the search service down, or Algolia asked
+ * to sort, which it does only with replicas), the database does.
  */
 /** Engines, by base URL, that answered `facets=1` without facets. */
 const legacyListing = new Set<string>()
@@ -182,7 +184,7 @@ export class CatalogService extends BaseService {
 				},
 			})
 		}
-		if (triedIndex && (await this.facts.pluginOn('meilisearch'))) {
+		if (triedIndex && (await this.facts.searchProvider())) {
 			const [found, rail] = await Promise.all([
 				this.fromIndex(q, { page, limit, search, sortKey, wantsRange, hierarchy }),
 				counted ? facetListing(1, 1).catch(() => null) : null,
@@ -234,9 +236,11 @@ export class CatalogService extends BaseService {
 	}
 
 	/**
-	 * The shelf from the Meilisearch module, or null when the store has it off,
-	 * sells through a channel, finds nothing for the words, or it cannot answer (Meilisearch down: the engine says `unavailable`), so
-	 * the caller asks the database instead of showing the shopper an error.
+	 * The shelf from the store's search module, or null when it has none on,
+	 * sells through a channel, finds nothing for the words, or the module cannot
+	 * answer (its service down, or Algolia asked to sort: the engine says
+	 * `unavailable`), so the caller asks the database instead of showing the
+	 * shopper an error.
 	 */
 	protected async fromIndex(
 		q: CatalogQuery,
@@ -244,7 +248,9 @@ export class CatalogService extends BaseService {
 	): Promise<CatalogPage | null> {
 		// The index knows nothing of channels: a channel's shopper searches the
 		// database, which shows only what the channel sells, at its prices.
-		if (this.creds.channel || !(await this.facts.pluginOn('meilisearch'))) return null
+		if (this.creds.channel) return null
+		const provider = await this.facts.searchProvider()
+		if (!provider) return null
 		const filters: string[] = []
 		if (q.category) {
 			const names = (await this.facts.subtree(q.category).catch(() => [] as Category[])).map((c) => quote(c.full_name))
@@ -257,7 +263,8 @@ export class CatalogService extends BaseService {
 			if (Number.isFinite(q.priceFrom)) filters.push(`price_minor >= ${toMinor(q.priceFrom as number, currency)}`)
 			if (Number.isFinite(q.priceTo)) filters.push(`price_minor <= ${toMinor(q.priceTo as number, currency)}`)
 		}
-		const res = await this.data<SearchResult>('/x/meilisearch/search', {
+		// The three modules take the same query and filter and answer the same hits.
+		const res = await this.data<SearchResult>(`/x/${provider}/search`, {
 			query: {
 				q: o.search ?? '',
 				limit: o.limit,

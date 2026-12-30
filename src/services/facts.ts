@@ -3,6 +3,16 @@ import type { Category, CheckoutOptions, Plugin, StoreProfile } from '../engine'
 import { BaseService } from './base.service'
 
 /**
+ * The engine's search modules, in the order search goes to them when a store
+ * has more than one on. Each answers `GET /x/{key}/search` with the same
+ * parameters, filter syntax and hits (GoCommerce #1359). Meilisearch comes
+ * first because it is the established one: a store that searches it today
+ * keeps searching it after switching another on.
+ */
+export const SEARCH_PROVIDERS = ['meilisearch', 'algolia', 'typesense'] as const
+export type SearchProvider = (typeof SEARCH_PROVIDERS)[number]
+
+/**
  * Store-level questions several services ask, answered once a minute.
  *
  * Not exported from the package: it is plumbing the other services share.
@@ -66,6 +76,16 @@ export class StoreFacts extends BaseService {
 			return (await this.plugins()).has(key)
 		} catch {
 			return false
+		}
+	}
+
+	/** The search module a shopper's words go to: the first of `SEARCH_PROVIDERS` the store has on, or null. */
+	async searchProvider(): Promise<SearchProvider | null> {
+		try {
+			const on = await this.plugins()
+			return SEARCH_PROVIDERS.find((key) => on.has(key)) ?? null
+		} catch {
+			return null
 		}
 	}
 

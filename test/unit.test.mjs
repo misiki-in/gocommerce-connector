@@ -2280,6 +2280,98 @@ test('with Meilisearch down, search, the type-ahead and a sorted listing answer 
 	assert.deepEqual((await products.list({ sort: '-price' })).data.map((p) => p.title), ['From the database'])
 })
 
+// ---------------------------------------------------------------- Algolia and Typesense: which search module answers
+
+/** An engine with the plugins `keys` on; `index(key, url)` answers each search module's route. */
+function searchEngine(base, keys, index = () => Response.json({ data: { hits: [hit], total: 1, limit: 24, offset: 0 } })) {
+	const asked = []
+	const fetch = async (url) => {
+		const u = new URL(url)
+		if (u.pathname === '/api/checkout') return Response.json({ data: { currency: 'INR' } })
+		if (u.pathname === '/api/store') return Response.json({ data: { language: 'en' } })
+		if (u.pathname === '/api/plugins') return Response.json({ data: keys.map((key) => ({ key, settings: {} })) })
+		asked.push(u)
+		const route = u.pathname.match(/^\/x\/([^/]+)\/search$/)
+		if (route) return index(route[1], u)
+		const facets = u.searchParams.get('facets') ? { facets: { tags: [{ value: 'silver', count: 1 }] } } : {}
+		return Response.json({ data: [product({ title: 'From the database' })], meta: { total: 1, limit: 24, offset: 0, page: 1, total_pages: 1, ...facets } })
+	}
+	m.BaseService.setCredentials({ apiUrl: base, channel: undefined })
+	return { search: new m.SearchService(fetch), typeahead: new m.MeilisearchService(fetch), products: new m.ProductService(fetch), asked }
+}
+
+/** The search-module routes a run asked, each once. */
+const searchRoutes = (asked) => [...new Set(asked.filter((u) => u.pathname.startsWith('/x/')).map((u) => u.pathname))]
+const titles = (res) => res.data.map((p) => p.title)
+
+test('search goes to the first search plugin the store has on: Meilisearch, then Algolia, then Typesense', async () => {
+	const cases = [
+		[[], []],
+		[['meilisearch'], ['/x/meilisearch/search']],
+		[['algolia'], ['/x/algolia/search']],
+		[['typesense'], ['/x/typesense/search']],
+		[['typesense', 'algolia', 'meilisearch'], ['/x/meilisearch/search']],
+		[['typesense', 'meilisearch'], ['/x/meilisearch/search']],
+		[['typesense', 'algolia'], ['/x/algolia/search']],
+	]
+	for (const [i, [keys, want]] of cases.entries()) {
+		const name = keys.join(' + ') || 'none on'
+		const { search, typeahead, asked } = searchEngine(`http://provider-${i}.test`, keys)
+		const found = want.length ? ['Silver bracelet'] : ['From the database']
+		assert.deepEqual(titles(await search.searchWithUrl(new URL('http://storefront.test/search?search=braclet'))), found, name)
+		assert.deepEqual(titles(await typeahead.searchAutoComplete({ query: 'braclet' })), found, name)
+		assert.deepEqual(searchRoutes(asked), want, name)
+	}
+})
+
+test('Algolia and Typesense are asked exactly what Meilisearch is', async () => {
+	const question = async (key) => {
+		const { search, asked } = searchEngine(`http://same-question-${key}.test`, [key])
+		await search.searchWithUrl(new URL('http://storefront.test/products?search=bracelet&sort=price&priceFrom=500&priceTo=2000'))
+		return asked.find((u) => u.pathname === `/x/${key}/search`)?.search
+	}
+	const meilisearch = await question('meilisearch')
+	assert.match(meilisearch, /sort=price_minor%3Aasc/)
+	assert.match(meilisearch, /filter=price_minor/)
+	assert.equal(await question('algolia'), meilisearch)
+	assert.equal(await question('typesense'), meilisearch)
+})
+
+test('Algolia, which sorts only with replicas, hands a sorted search back to the product listing', async () => {
+	const algolia = (key, u) =>
+		u.searchParams.get('sort')
+			? Response.json({ data: { hits: [], query: '', total: 0, limit: 24, offset: 0, configured: true, unavailable: true } })
+			: Response.json({ data: { hits: [hit], total: 1, limit: 24, offset: 0 } })
+	const { search, typeahead, products, asked } = searchEngine('http://algolia-sorted.test', ['algolia'], algolia)
+	assert.deepEqual(titles(await search.searchWithUrl(new URL('http://storefront.test/search?search=bracelet&sort=-price'))), ['From the database'])
+	assert.deepEqual(titles(await products.list({ sort: 'price' })), ['From the database'], 'a sorted listing without words too')
+	assert.ok(
+		asked.some((u) => u.pathname === '/x/algolia/search' && u.searchParams.get('sort') === 'price_minor:desc'),
+		'Algolia was asked first',
+	)
+	// Unsorted, the same store's words are still Algolia's.
+	assert.deepEqual(titles(await search.searchWithUrl(new URL('http://storefront.test/search?search=braclet'))), ['Silver bracelet'])
+	assert.deepEqual(titles(await typeahead.searchAutoComplete({ query: 'braclet' })), ['Silver bracelet'])
+})
+
+test('with Algolia or Typesense down, failing or timing out, search answers from the database', async () => {
+	const answers = {
+		down,
+		failing: () => new Response('', { status: 502 }),
+		'timing out': () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+	}
+	for (const key of ['algolia', 'typesense']) {
+		for (const [how, answer] of Object.entries(answers)) {
+			const name = `${key} ${how}`
+			const { search, typeahead, products, asked } = searchEngine(`http://${key}-${how.replace(' ', '-')}.test`, [key], answer)
+			assert.deepEqual(titles(await search.searchWithUrl(new URL('http://storefront.test/search?search=bracelet'))), ['From the database'], name)
+			assert.deepEqual(titles(await typeahead.searchAutoComplete({ query: 'bracelet' })), ['From the database'], name)
+			assert.deepEqual(titles(await products.list({ sort: '-price' })), ['From the database'], name)
+			assert.deepEqual(searchRoutes(asked), [`/x/${key}/search`], name)
+		}
+	}
+})
+
 // ---------------------------------------------------------------- the header and footer (ext/layouts, D131)
 
 const engineMenu = (handle, items) => ({ id: 3, handle, title: handle === 'main' ? 'Main menu' : 'Footer', items })

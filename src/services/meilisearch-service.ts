@@ -6,9 +6,10 @@ import { CatalogService } from './catalog'
  * The two places the storefront asks for raw search hits: "more from this
  * category" on a product page, and the header's type-ahead.
  *
- * Both go through ext/search-meilisearch when it is installed, and through the
- * engine's own listing when it is not — a type-ahead backed by a LIKE query is
- * slower and unranked, but it is not empty.
+ * Both go through the store's search module when it has one on (Meilisearch,
+ * Algolia or Typesense; the name stays for the storefront that imports it), and
+ * through the engine's own listing when it has none — a type-ahead backed by a
+ * LIKE query is slower and unranked, but it is not empty.
  */
 export class MeilisearchService extends CatalogService {
 	/** `{ query, categories, page }` → a Meilisearch-shaped answer: `hits`, `totalHits`, `totalPages`. */
