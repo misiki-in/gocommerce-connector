@@ -126,6 +126,8 @@ export type Product = {
 	sold_at_least?: number
 	/** Sold only made to a shopper's design (D174); absent from an engine that predates the flag. */
 	designable?: boolean
+	/** Has a design editor (D630): with `designable` false it is sold plain too. Absent before D630. */
+	customizable?: boolean
 	/** The chart a shopper reads to choose a size (D329): the product's own, else its category's. */
 	size_chart?: SizeChart | null
 	/** Price per unit by how many are bought (D566, Pro): on the single product while they apply. */
@@ -184,6 +186,8 @@ export type CartLine = {
 	/** The shopper's own design this line is made to (D162), and its picture. */
 	design_id?: string
 	design_preview_url?: string
+	/** What the design adds to one unit (D630), already in `unit_price`; absent when it adds nothing. */
+	design_charge?: Money
 	compare_at_price?: Money
 	/** Whether the line is sent at all; absent from an engine before D254, which asked every basket for an address. */
 	requires_shipping?: boolean
@@ -428,8 +432,12 @@ export type OrderLine = {
 	/** The pack the line was bought as (D485), copied at checkout; absent for single units. */
 	pack_name?: string
 	pack_units?: number
-	/** `design` is a copy of the design a line was made to (D162), kept whatever later happens to it. */
-	metadata?: { design?: { id: string; preview_url: string } } & Record<string, unknown>
+	/**
+	 * `design` is a copy of the design a line was made to (D162), kept whatever later happens to it:
+	 * of the first shape, or of the second (D630) with its sides or engravings. `design_charge` is
+	 * what the design added to one unit.
+	 */
+	metadata?: { design?: CustomizerLineDesign; design_charge?: Money } & Record<string, unknown>
 }
 
 export type Fulfillment = {
@@ -723,15 +731,86 @@ export type GoogleSurvey = {
 	opt_in_style?: string
 }
 
-/** `GET /x/customizer/products/{id}` (ext/customizer, D162): a product's design editor, in the mockup's pixels. */
-export type CustomizerSetup = {
-	product_id: number
-	mockup: { url: string; width: number; height: number }
+/** A charge the engine adds up, in the store's currency (D630). */
+export type CustomizerMoney = Money & { display?: string }
+
+/** A font a setup offers: `theme` loads as the theme's fonts do, `print` from Google Fonts by family. */
+export type CustomizerFont = { key: string; family: string; subsets?: string[]; source?: 'theme' | 'print' }
+
+export type CustomizerPicture = { url: string; width: number; height: number }
+
+/** One side of a product printed on (D630), in its mockup's pixels. */
+export type CustomizerSide = {
+	key: string
+	label: string
+	mockup: CustomizerPicture
 	overlay_url: string | null
 	print_area: { x: number; y: number; width: number; height: number; radius: number }
-	print_size: { width_mm: number; height_mm: number; dpi: number }
+	print_size: { width_mm: number; height_mm: number; dpi: number; bleed_mm: number; safe_mm: number }
+	/** The print file's pixels, bleed included. */
+	print_px: { width: number; height: number }
+	charge: CustomizerMoney
+	variant_mockups: { variant_id: number; mockup: CustomizerPicture }[]
+}
+
+/** A ready layout on one side: a locked frame over the print area, and boxes the shopper fills. */
+export type CustomizerTemplate = {
+	id: string
+	name: string
+	side: string
+	frame: CustomizerPicture | null
+	photo_slots: { id: string; x: number; y: number; width: number; height: number }[]
+	text_slots: {
+		id: string
+		x: number
+		y: number
+		width: number
+		height: number
+		font: CustomizerFont
+		color: string
+		font_size: number
+		text: string
+		max_chars: number
+		align?: 'left' | 'center' | 'right'
+	}[]
+}
+
+/** A place words are engraved (D630): on its photo, inside `box`, turned by `rotation` degrees. */
+export type CustomizerPosition = {
+	key: string
+	label: string
+	photo: CustomizerPicture
+	box: { x: number; y: number; width: number; height: number; rotation: number }
+	max_lines: number
+	max_chars: number
+	fonts: CustomizerFont[]
+	align: 'left' | 'center' | 'right'
+	ink: string
+	charge: CustomizerMoney
+	anchor: string | null
+}
+
+/**
+ * `GET /x/customizer/products/{id}` (ext/customizer, D162, D630): a product's design editor, in the
+ * mockup's pixels. An engine before D630 sends the first shape alone: one print area and no
+ * `version`, `mode` or `sides`. The second shape mirrors its first side in those fields, and an
+ * engraving sends none of them.
+ */
+export type CustomizerSetup = {
+	product_id: number
+	version?: number
+	mode?: 'print' | 'engrave'
+	required?: boolean
+	sides?: CustomizerSide[]
+	templates?: CustomizerTemplate[]
+	positions?: CustomizerPosition[]
+	multiple_positions?: boolean
+	mockup?: CustomizerPicture
+	overlay_url?: string | null
+	print_area?: { x: number; y: number; width: number; height: number; radius: number }
+	print_size?: { width_mm: number; height_mm: number; dpi: number; bleed_mm?: number; safe_mm?: number }
 	tools: { upload: boolean; text: boolean; shapes: boolean; background: boolean; stickers: boolean }
-	fonts: { key: string; family: string }[]
+	fonts: CustomizerFont[]
 	stickers: { id: number; url: string; width: number; height: number }[]
 	min_photo_px: number
 	consent: string
@@ -767,11 +846,14 @@ export type Product3dViews = {
 	}[]
 }
 
-/** `POST /x/customizer/uploads`: the file as the engine kept it, turned upright, so its size is as seen. */
-export type CustomizerUpload = { upload_id: string; url: string; width: number; height: number }
+/**
+ * `POST /x/customizer/uploads`: the file as the engine kept it, turned upright, so its size is as
+ * seen. `dpi` is there for a print file, uploaded with `?dpi=` (D630).
+ */
+export type CustomizerUpload = { upload_id: string; url: string; width: number; height: number; dpi?: number }
 
-/** `POST /x/customizer/designs`. */
-export type CustomizerDesign = { design_id: string; preview_url: string }
+/** `POST /x/customizer/designs`: `charge` is what the design adds to one unit, absent when nothing. */
+export type CustomizerDesign = { design_id: string; preview_url: string; charge?: CustomizerMoney }
 
 /**
  * A design, version 1, as the engine checks it and stores it on the order:
@@ -787,6 +869,8 @@ export type CustomizerDocument = {
 
 export type CustomizerLayer = {
 	id: string
+	/** The template box the layer fills (D630), in a version 2 document only. */
+	slot?: string
 	x: number
 	y: number
 	width: number
@@ -800,6 +884,53 @@ export type CustomizerLayer = {
 	| { type: 'shape'; shape: 'rect' | 'circle' | 'heart' | 'star'; color: string }
 	| { type: 'sticker'; sticker_media_id: number }
 )
+
+/**
+ * A design, version 2 (D630): each side the shopper put anything on, by key, or the words at
+ * each engraved position. A text layer's words may hold a new line; an engraving's lines are
+ * items of their own.
+ */
+export type CustomizerDocumentV2 =
+	| {
+			version: 2
+			template_id?: string
+			sides: { key: string; background: string | null; layers: CustomizerLayer[] }[]
+	  }
+	| { version: 2; engravings: { position: string; lines: string[]; font: string }[] }
+
+/** A side's or a position's file as the engine names it, by its key. */
+export type CustomizerEngineFileRef = { side: string; upload_id: string }
+
+/** The copy of a design an order line keeps: the first shape's fields, and the second's when it is one. */
+export type CustomizerLineDesign = {
+	id: string
+	preview_url: string
+	print_url?: string
+	version?: number
+	kind?: 'print' | 'engrave'
+	sides?: {
+		key: string
+		label: string
+		preview_url: string
+		print_url: string
+		print_size: { width_mm: number; height_mm: number; dpi: number; bleed_mm?: number; safe_mm?: number }
+		print_px?: { width: number; height: number }
+		charge?: CustomizerMoney
+	}[]
+	engravings?: {
+		position: string
+		label: string
+		lines: string[]
+		font: CustomizerFont
+		ink: string
+		align?: 'left' | 'center' | 'right'
+		anchor: string | null
+		preview_url: string
+		charge?: CustomizerMoney
+	}[]
+	template?: { id: string; name: string } | null
+	charge?: CustomizerMoney
+}
 
 /** `GET /api/store`: what anyone may read about the shop. */
 export type StoreProfile = {

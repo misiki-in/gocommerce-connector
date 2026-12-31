@@ -69,7 +69,9 @@ export class CartService extends BaseService {
 	 * `qty` is a change, not a total: +1 from a product page, −1 from a card's
 	 * minus button. With no cart yet, one is opened and remembered. A
 	 * `designId` from `customizerService.saveDesign` makes the variant to the
-	 * shopper's design, on a line of its own. A `packId` (D485) buys the
+	 * shopper's design, on a line of its own. With `addOnId` too, it is one of
+	 * the product's add-ons made to that design (D630): a grip printed to match
+	 * the case, saved as a design of the grip's own. A `packId` (D485) buys the
 	 * variant's box or carton, on a line of its own, and `qty` counts packs.
 	 */
 	async addToCart({
@@ -78,6 +80,7 @@ export class CartService extends BaseService {
 		qty = 1,
 		variantId,
 		designId,
+		addOnId,
 		packId,
 	}: {
 		cartId?: string | null
@@ -86,8 +89,10 @@ export class CartService extends BaseService {
 		productId?: string
 		variantId?: string
 		designId?: string
+		addOnId?: string | number | null
 		packId?: string | null
 	}) {
+		if (addOnId && designId) return this.addAddOn({ cartId, addOnId, qty, designId })
 		let id = clean(cartId) ?? storedCartId()
 		if (lineId && id) {
 			const cart = await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}`)
@@ -154,15 +159,27 @@ export class CartService extends BaseService {
 	 * Adds an add-on from a product's "Complete the set" (D133) at its offer
 	 * price. The product it is offered with has to be in the bag already, so
 	 * this is called after adding it; the engine refuses one too many with the
-	 * sentence the shopper is shown.
+	 * sentence the shopper is shown. With `designId`, the add-on is made to the
+	 * shopper's design (D630): a design saved for the add-on's own product and
+	 * variant, at the offer price plus the design's charge.
 	 */
-	async addAddOn({ cartId, addOnId, qty = 1 }: { cartId?: string | null; addOnId: string | number; qty?: number }) {
+	async addAddOn({
+		cartId,
+		addOnId,
+		qty = 1,
+		designId,
+	}: {
+		cartId?: string | null
+		addOnId: string | number
+		qty?: number
+		designId?: string | null
+	}) {
 		const id = clean(cartId) ?? storedCartId()
 		if (!id) throw new GoCommerceError('Add the product to your bag first.', 409)
 		return this.present(
 			await this.data<Cart>(`/api/carts/${encodeURIComponent(id)}/line-items`, {
 				method: 'POST',
-				body: { add_on_id: Number(addOnId), quantity: Number(qty) },
+				body: { add_on_id: Number(addOnId), quantity: Number(qty), ...(designId ? { design_id: designId } : {}) },
 			}),
 		)
 	}

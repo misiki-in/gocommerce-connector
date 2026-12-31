@@ -14,6 +14,7 @@
  *   4. Lists are always arrays. Product cards read `variants[0]` unguarded.
  */
 import type {
+	CustomizerLineDesign,
 	AddOn,
 	ColourLink,
 	Address,
@@ -377,6 +378,8 @@ export function toProduct(p: Product, extra: { categoryHierarchy?: { name: strin
 		// Counted by the engine, rounded down, and absent rather than zero.
 		soldAtLeast: typeof p.sold_at_least === 'number' && p.sold_at_least > 0 ? p.sold_at_least : null,
 		designable: typeof p.designable === 'boolean' ? p.designable : undefined,
+		/** Has a design editor (D630). An engine before the flag sends designable alone, which then says both. */
+		customizable: typeof p.customizable === 'boolean' ? p.customizable : typeof p.designable === 'boolean' ? p.designable : undefined,
 		sizeChart: sizeChartOf(p),
 		quantityPrices: quantityPricesOf(p),
 		// Product-level stock is what a card shows before a variant is picked:
@@ -640,6 +643,8 @@ export function toCartLine(l: CartLine, extra: { slug?: string; thumbnail?: stri
 		/** The shopper's own design this line is made to (D162) and its picture, or null on a line sold as it is. */
 		designId: l.design_id ?? null,
 		designPreview: mediaUrl(l.design_preview_url),
+		/** What the design adds to one unit (D630), already in `price`; null when it adds nothing. */
+		designCharge: l.design_charge?.amount_minor ? toMajor(l.design_charge) : null,
 		subtotal: toMajor(l.total),
 		total: toMajor(l.total),
 		inStock: l.in_stock,
@@ -803,6 +808,40 @@ const PAYMENT_STATUS: Record<string, string> = {
 	refunded: 'Refunded',
 }
 
+/**
+ * The second shape of a line's design (D630): each printed side with its preview and print file,
+ * or each engraved position with its words, as the order keeps them. A design of the first shape
+ * reads as one side, `front`. Empty on a line with no design.
+ */
+export function lineDesignOf(metadata: { design?: CustomizerLineDesign; design_charge?: Money } | null | undefined) {
+	const d = metadata?.design
+	const charge = metadata?.design_charge?.amount_minor ? toMajor(metadata.design_charge) : null
+	if (!d) return { designKind: null, designSides: [], engravings: [], designCharge: charge }
+	const designSides = d.sides?.length
+		? d.sides.map((s) => ({
+				key: s.key,
+				label: s.label,
+				previewUrl: mediaUrl(s.preview_url),
+				printUrl: mediaUrl(s.print_url),
+				dpi: s.print_size?.dpi ?? null,
+				widthMm: s.print_size?.width_mm ?? null,
+				heightMm: s.print_size?.height_mm ?? null,
+			}))
+		: d.kind === 'engrave'
+			? []
+			: [{ key: 'front', label: 'Front', previewUrl: mediaUrl(d.preview_url), printUrl: mediaUrl(d.print_url), dpi: null, widthMm: null, heightMm: null }]
+	const engravings = (d.engravings ?? []).map((e) => ({
+		position: e.position,
+		label: e.label,
+		lines: e.lines ?? [],
+		fontFamily: e.font?.family ?? e.font?.key ?? '',
+		ink: e.ink,
+		anchor: e.anchor ?? null,
+		previewUrl: mediaUrl(e.preview_url),
+	}))
+	return { designKind: d.kind === 'engrave' ? ('engrave' as const) : ('print' as const), designSides, engravings, designCharge: charge }
+}
+
 function toOrderLine(l: OrderLine, currency: string) {
 	return {
 		id: str(l.id),
@@ -832,6 +871,7 @@ function toOrderLine(l: OrderLine, currency: string) {
 		packUnits: l.pack_units ?? null,
 		designId: l.metadata?.design?.id ?? null,
 		designPreview: mediaUrl(l.metadata?.design?.preview_url),
+		...lineDesignOf(l.metadata),
 		files: [],
 		usedOptions: [],
 	}
