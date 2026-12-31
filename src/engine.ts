@@ -737,6 +737,36 @@ export type CustomizerSetup = {
 	consent: string
 }
 
+/** A picture on a product's 3D or 360° view: a spin frame or a poster. */
+export type Product3dPicture = { url: string; alt: string }
+
+/** A point the merchant named `anchor_<name>` in the model file: metres in model space, and its +Z axis. */
+export type Product3dAnchor = { name: string; position: [number, number, number]; normal: [number, number, number] }
+
+/**
+ * `GET /x/product-3d/products/{id}` and `…/slug/{slug}` (ext/product-3d, T166): what the merchant
+ * uploaded to turn the piece round, one view per variant or `variant_id: null` for every variant.
+ * `model` is there only on a model view and `frames` only on a spin; `size_mm` and `anchors` are
+ * left out when the file gives none. 404 unless the plugin is on, the product is on sale and it
+ * has a view.
+ */
+export type Product3dViews = {
+	product_id: number
+	views: {
+		variant_id: number | null
+		kind: 'model' | 'spin'
+		model?: {
+			url: string
+			mime: string
+			size_bytes: number
+			size_mm?: { x: number; y: number; z: number }
+			anchors?: Product3dAnchor[]
+		}
+		frames?: Product3dPicture[]
+		poster: Product3dPicture | null
+	}[]
+}
+
 /** `POST /x/customizer/uploads`: the file as the engine kept it, turned upright, so its size is as seen. */
 export type CustomizerUpload = { upload_id: string; url: string; width: number; height: number }
 
