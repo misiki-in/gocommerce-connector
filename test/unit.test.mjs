@@ -2710,6 +2710,14 @@ test('an add-on goes into the stored cart by its id', async () => {
 		const cart = await svc.addAddOn({ addOnId: '3' })
 		assert.deepEqual(bodies, [['/api/carts/cart1/line-items', { add_on_id: 3, quantity: 1 }]])
 		assert.equal(cart.lineItems[0].addOnId, '3')
+
+		bodies.length = 0
+		await svc.addAddOn({ addOnId: '3', designId: 'des_grip' })
+		await svc.addToCart({ variantId: '120', addOnId: '3', designId: 'des_grip2' })
+		assert.deepEqual(bodies, [
+			['/api/carts/cart1/line-items', { add_on_id: 3, quantity: 1, design_id: 'des_grip' }],
+			['/api/carts/cart1/line-items', { add_on_id: 3, quantity: 1, design_id: 'des_grip2' }],
+		], 'an add-on made to the shopper\'s design goes with its design, by either call')
 	})
 })
 
@@ -3689,18 +3697,39 @@ test("a product's editor arrives camelCased, every picture loaded through the pr
 		const svc = new m.CustomizerService(
 			customizerEngine(customizerOn, { 'GET /x/customizer/products/41': customizerSetup }, seen),
 		)
+		const front = {
+			key: 'front',
+			label: 'Front',
+			mockup: { url: '/engine/media/stores/s1/mock.png', width: 1000, height: 2000 },
+			overlayUrl: '/engine/media/stores/s1/over.png',
+			printArea: { x: 100, y: 100, width: 800, height: 1600, radius: 80 },
+			printSize: { widthMm: 75, heightMm: 150, dpi: 300, bleedMm: 0, safeMm: 0 },
+			printPx: { width: 886, height: 1772 },
+			charge: null,
+			variantMockups: [],
+		}
 		assert.deepEqual(await svc.setup('41'), {
 			productId: '41',
+			version: 1,
+			mode: 'print',
+			required: true,
+			sides: [front],
+			templates: [],
+			positions: [],
+			multiplePositions: false,
 			mockup: { url: '/engine/media/stores/s1/mock.png', width: 1000, height: 2000 },
 			overlayUrl: '/engine/media/stores/s1/over.png',
 			printArea: { x: 100, y: 100, width: 800, height: 1600, radius: 80 },
 			printSize: { widthMm: 75, heightMm: 150, dpi: 300 },
 			tools: { upload: true, text: true, shapes: true, background: true, stickers: true },
-			fonts: [{ key: 'inter', family: 'Inter' }, { key: 'poppins', family: 'Poppins' }],
+			fonts: [
+				{ key: 'inter', family: 'Inter', subsets: [], source: 'theme' },
+				{ key: 'poppins', family: 'Poppins', subsets: [], source: 'theme' },
+			],
 			stickers: [{ id: 7, url: '/engine/media/stores/s1/heart.png', width: 256, height: 256 }],
 			minPhotoPx: 1000,
 			consent: 'Your photo is used only to print your order.',
-		})
+		}, 'a setup of the first shape reads as one side, front, with no bleed and no charge')
 		assert.deepEqual(seen.map(([route]) => route), ['GET /api/plugins', 'GET /x/customizer/products/41'])
 
 		m.clearStoreCache()
@@ -3839,6 +3868,7 @@ test('a photo is uploaded as the multipart field "file", with the boundary left 
 			url: '/engine/media/stores/s1/up_1.jpg',
 			width: 3000,
 			height: 4000,
+			dpi: null,
 		})
 		const [[route, init]] = seen
 		assert.equal(route, 'POST /x/customizer/uploads')
@@ -3882,7 +3912,7 @@ test('a design is saved with its document exactly as the editor wrote it', async
 			printUploadId: 'up_print',
 			document,
 		})
-		assert.deepEqual(saved, { designId: 'des_1', previewUrl: '/engine/media/stores/s1/prev.png' })
+		assert.deepEqual(saved, { designId: 'des_1', previewUrl: '/engine/media/stores/s1/prev.png', charge: null })
 		const [[route, init]] = seen
 		assert.equal(route, 'POST /x/customizer/designs')
 		assert.equal(init.headers['Content-Type'], 'application/json')
@@ -3893,6 +3923,182 @@ test('a design is saved with its document exactly as the editor wrote it', async
 			print_upload_id: 'up_print',
 			document,
 		})
+	})
+})
+
+const sideSetup = {
+	version: 2,
+	product_id: 41,
+	mode: 'print',
+	required: false,
+	sides: [
+		{
+			key: 'front', label: 'Front',
+			mockup: { url: '/media/stores/s1/white.png', width: 1000, height: 1200 },
+			overlay_url: null,
+			print_area: { x: 300, y: 250, width: 400, height: 500, radius: 0 },
+			print_size: { width_mm: 240, height_mm: 300, dpi: 150, bleed_mm: 3, safe_mm: 5 },
+			print_px: { width: 1453, height: 1807 },
+			charge: { amount_minor: 0, currency: 'INR', display: '₹0.00' },
+			variant_mockups: [{ variant_id: 98, mockup: { url: '/media/stores/s1/black.png', width: 1000, height: 1200 } }],
+		},
+		{
+			key: 'back', label: 'Back',
+			mockup: { url: '/media/stores/s1/back.png', width: 1000, height: 1200 },
+			overlay_url: '/media/stores/s1/collar.png',
+			print_area: { x: 300, y: 200, width: 400, height: 560, radius: 0 },
+			print_size: { width_mm: 250, height_mm: 350, dpi: 150, bleed_mm: 0, safe_mm: 0 },
+			print_px: { width: 1476, height: 2067 },
+			charge: { amount_minor: 15000, currency: 'INR', display: '₹150.00' },
+			variant_mockups: [],
+		},
+	],
+	templates: [
+		{
+			id: 'polaroid', name: 'Polaroid', side: 'front',
+			frame: { url: '/media/stores/s1/polaroid.png', width: 400, height: 500 },
+			photo_slots: [{ id: 'photo', x: 30, y: 30, width: 340, height: 340 }],
+			text_slots: [{ id: 'caption', x: 30, y: 400, width: 340, height: 60,
+				font: { key: 'great-vibes', family: 'Great Vibes', subsets: ['latin', 'latin-ext'], source: 'print' },
+				color: '#1a1a1a', font_size: 42, text: 'Goa, 2026', max_chars: 24, align: 'center' }],
+		},
+	],
+	tools: { upload: true, text: true, shapes: true, background: true, stickers: false },
+	fonts: [{ key: 'inter', family: 'Inter', subsets: ['latin', 'cyrillic'], source: 'theme' }],
+	stickers: [],
+	positions: [],
+	multiple_positions: false,
+	min_photo_px: 1000,
+	consent: 'Your photo is used only to print your order.',
+	mockup: { url: '/media/stores/s1/white.png', width: 1000, height: 1200 },
+	overlay_url: null,
+	print_area: { x: 300, y: 250, width: 400, height: 500, radius: 0 },
+	print_size: { width_mm: 240, height_mm: 300, dpi: 150, bleed_mm: 3, safe_mm: 5 },
+}
+
+test('a setup of the second shape gives each side its mockups, bleed, print pixels and charge, and its templates', async () => {
+	await withProxy(async () => {
+		const svc = new m.CustomizerService(customizerEngine(customizerOn, { 'GET /x/customizer/products/41': sideSetup }))
+		const s = await svc.setup(41)
+		assert.deepEqual([s.version, s.mode, s.required], [2, 'print', false])
+		assert.deepEqual(s.sides.map((x) => [x.key, x.label, x.printPx, x.charge?.amount ?? null]), [
+			['front', 'Front', { width: 1453, height: 1807 }, null],
+			['back', 'Back', { width: 1476, height: 2067 }, 150],
+		], 'a free side has no charge, so nothing shows "+₹0"')
+		assert.deepEqual(s.sides[1].charge, { amount: 150, amountMinor: 15000, currency: 'INR', display: '₹150.00' })
+		assert.deepEqual(s.sides[0].printSize, { widthMm: 240, heightMm: 300, dpi: 150, bleedMm: 3, safeMm: 5 })
+		assert.deepEqual(s.sides[0].variantMockups, [{ variantId: '98', mockup: { url: '/engine/media/stores/s1/black.png', width: 1000, height: 1200 } }])
+		assert.equal(s.sides[1].overlayUrl, '/engine/media/stores/s1/collar.png')
+		assert.deepEqual(s.templates, [{
+			id: 'polaroid', name: 'Polaroid', side: 'front',
+			frame: { url: '/engine/media/stores/s1/polaroid.png', width: 400, height: 500 },
+			photoSlots: [{ id: 'photo', x: 30, y: 30, width: 340, height: 340 }],
+			textSlots: [{ id: 'caption', x: 30, y: 400, width: 340, height: 60,
+				font: { key: 'great-vibes', family: 'Great Vibes', subsets: ['latin', 'latin-ext'], source: 'print' },
+				color: '#1a1a1a', fontSize: 42, text: 'Goa, 2026', maxChars: 24, align: 'center' }],
+		}])
+		assert.deepEqual(s.fonts, [{ key: 'inter', family: 'Inter', subsets: ['latin', 'cyrillic'], source: 'theme' }])
+		assert.deepEqual(s.printSize, { widthMm: 240, heightMm: 300, dpi: 150 }, 'the first side, for an editor of the first shape')
+	})
+})
+
+test('an engraving setup names its positions, with their limits, fonts, ink, charge and 3D anchor, and no print area', async () => {
+	await withProxy(async () => {
+		const ring = {
+			version: 2, product_id: 52, mode: 'engrave', required: false, sides: [], templates: [],
+			positions: [{
+				key: 'inside', label: 'Inside the band',
+				photo: { url: '/media/stores/s1/band.jpg', width: 1200, height: 1200 },
+				box: { x: 180, y: 520, width: 840, height: 160, rotation: -3 },
+				max_lines: 2, max_chars: 20,
+				fonts: [{ key: 'great-vibes', family: 'Great Vibes', subsets: ['latin'], source: 'print' }],
+				align: 'center', ink: '#c9a227',
+				charge: { amount_minor: 30000, currency: 'INR', display: '₹300.00' },
+				anchor: 'band-inner',
+			}],
+			multiple_positions: false,
+			tools: { upload: false, text: false, shapes: false, background: false, stickers: false },
+			fonts: [], stickers: [], min_photo_px: 0, consent: '',
+		}
+		const svc = new m.CustomizerService(customizerEngine(customizerOn, { 'GET /x/customizer/products/52': ring }))
+		const s = await svc.setup(52)
+		assert.deepEqual([s.mode, s.sides, s.mockup, s.printArea, s.printSize], ['engrave', [], null, null, null])
+		assert.deepEqual(s.positions, [{
+			key: 'inside', label: 'Inside the band',
+			photo: { url: '/engine/media/stores/s1/band.jpg', width: 1200, height: 1200 },
+			box: { x: 180, y: 520, width: 840, height: 160, rotation: -3 },
+			maxLines: 2, maxChars: 20,
+			fonts: [{ key: 'great-vibes', family: 'Great Vibes', subsets: ['latin'], source: 'print' }],
+			align: 'center', ink: '#c9a227',
+			charge: { amount: 300, amountMinor: 30000, currency: 'INR', display: '₹300.00' },
+			anchor: 'band-inner',
+		}])
+	})
+})
+
+test('a print file is uploaded with its dpi, and a design of the second shape names its files by side', async () => {
+	await withProxy(async () => {
+		const seen = []
+		const svc = new m.CustomizerService(
+			customizerEngine(customizerOn, {
+				'POST /x/customizer/uploads': { upload_id: 'up_p', url: '/media/stores/s1/up_p.png', width: 1453, height: 1807, dpi: 150 },
+				'POST /x/customizer/designs': { design_id: 'des_2', preview_url: '/media/stores/s1/prev.png',
+					charge: { amount_minor: 15000, currency: 'INR', display: '₹150.00' } },
+			}, seen),
+		)
+		const png = new Blob([new Uint8Array([0x89, 0x50])], { type: 'image/png' })
+		assert.equal((await svc.upload(png, 'front.png', { dpi: 150 })).dpi, 150)
+		const document = {
+			version: 2,
+			sides: [{ key: 'back', background: '#ffffff', layers: [
+				{ id: 't2', type: 'text', x: 40, y: 60, width: 320, height: 80, rotation: 0, opacity: 1, text: 'ASHA\n07', font: 'inter', color: '#111111', font_size: 64 },
+			] }],
+		}
+		const saved = await svc.saveDesign({
+			productId: '41',
+			variantId: '98',
+			document,
+			prints: [{ side: 'back', uploadId: 'up_p' }],
+			previews: [{ side: 'back', uploadId: 'up_v' }],
+		})
+		assert.deepEqual(saved, {
+			designId: 'des_2',
+			previewUrl: '/engine/media/stores/s1/prev.png',
+			charge: { amount: 150, amountMinor: 15000, currency: 'INR', display: '₹150.00' },
+		})
+		const body = JSON.parse(seen.at(-1)[1].body)
+		assert.deepEqual(body, {
+			product_id: 41,
+			variant_id: 98,
+			prints: [{ side: 'back', upload_id: 'up_p' }],
+			previews: [{ side: 'back', upload_id: 'up_v' }],
+			document,
+		}, 'no preview_upload_id or print_upload_id, which the engine refuses beside a version 2 document')
+
+		const engraved = await svc.saveDesign({
+			productId: '52',
+			variantId: '120',
+			document: { version: 2, engravings: [{ position: 'inside', lines: ['Asha & Ravi'], font: 'great-vibes' }] },
+			previews: [{ side: 'inside', uploadId: 'up_e' }],
+		})
+		assert.equal(engraved.designId, 'des_2')
+		assert.deepEqual(JSON.parse(seen.at(-1)[1].body).prints, [], 'an engraving has no print file')
+	})
+})
+
+test('the upload route takes ?dpi= only for a print file', async () => {
+	await withProxy(async () => {
+		const routes = []
+		const svc = new m.CustomizerService(async (url, init) => {
+			const u = new URL(String(url))
+			routes.push(u.pathname + u.search)
+			if (u.pathname === '/api/plugins') return Response.json({ data: customizerOn })
+			return Response.json({ data: { upload_id: 'u', url: '/media/u.png', width: 1, height: 1 } }, { status: 201 })
+		})
+		const png = new Blob([new Uint8Array([0x89])], { type: 'image/png' })
+		await svc.upload(png, 'photo.png')
+		await svc.upload(png, 'print.png', { dpi: 300 })
+		assert.deepEqual(routes, ['/x/customizer/uploads', '/x/customizer/uploads?dpi=300'])
 	})
 })
 
@@ -4201,7 +4407,63 @@ test('a designed line, in the bag and on the order, carries its design and its p
 			o.lineItems.map((l) => [l.designId, l.designPreview]),
 			[['des_1', '/engine/media/stores/s1/prev.png'], [null, null]],
 		)
+		assert.deepEqual(o.lineItems[0].designSides, [
+			{ key: 'front', label: 'Front', previewUrl: '/engine/media/stores/s1/prev.png', printUrl: '/engine/media/stores/s1/print.png', dpi: null, widthMm: null, heightMm: null },
+		], 'a design of the first shape reads as one side')
 	})
+})
+
+test('a design charge shows on the bag line, and an order line keeps each side or engraving of its design', async () => {
+	await withProxy(async () => {
+		const charged = m.toCartLine(cartLine({ design_id: 'des_2', design_charge: money(15000, 'INR') }))
+		assert.equal(charged.designCharge, 150)
+		assert.equal(m.toCartLine(cartLine({ design_id: 'des_1' })).designCharge, null)
+
+		const sides = m.lineDesignOf({
+			design: {
+				version: 2, id: 'des_2', kind: 'print', preview_url: '/media/stores/s1/front.png',
+				sides: [
+					{ key: 'front', label: 'Front', preview_url: '/media/stores/s1/front.png', print_url: '/media/stores/s1/front-print.png',
+						print_size: { width_mm: 240, height_mm: 300, dpi: 150, bleed_mm: 3, safe_mm: 5 } },
+					{ key: 'back', label: 'Back', preview_url: '/media/stores/s1/back.png', print_url: '/media/stores/s1/back-print.png',
+						print_size: { width_mm: 250, height_mm: 350, dpi: 150 } },
+				],
+			},
+			design_charge: money(15000, 'INR'),
+		})
+		assert.equal(sides.designKind, 'print')
+		assert.equal(sides.designCharge, 150)
+		assert.deepEqual(sides.designSides.map((s) => [s.key, s.previewUrl, s.printUrl, s.dpi]), [
+			['front', '/engine/media/stores/s1/front.png', '/engine/media/stores/s1/front-print.png', 150],
+			['back', '/engine/media/stores/s1/back.png', '/engine/media/stores/s1/back-print.png', 150],
+		])
+
+		const ring = m.lineDesignOf({
+			design: {
+				version: 2, id: 'des_3', kind: 'engrave', preview_url: '/media/stores/s1/band.jpg',
+				engravings: [{ position: 'inside', label: 'Inside the band', lines: ['Asha & Ravi', '20.12.2026'],
+					font: { key: 'great-vibes', family: 'Great Vibes', subsets: ['latin'], source: 'print' },
+					ink: '#c9a227', align: 'center', anchor: 'band-inner', preview_url: '/media/stores/s1/band.jpg' }],
+			},
+		})
+		assert.deepEqual([ring.designKind, ring.designSides, ring.designCharge], ['engrave', [], null])
+		assert.deepEqual(ring.engravings, [{ position: 'inside', label: 'Inside the band', lines: ['Asha & Ravi', '20.12.2026'],
+			fontFamily: 'Great Vibes', ink: '#c9a227', anchor: 'band-inner', previewUrl: '/engine/media/stores/s1/band.jpg' }])
+		assert.deepEqual(m.lineDesignOf(undefined), { designKind: null, designSides: [], engravings: [], designCharge: null })
+	})
+})
+
+test('a product says whether it has an editor: customizable, or designable from an engine before the flag', () => {
+	assert.deepEqual(
+		[
+			m.toProduct(product({ designable: false, customizable: true })).customizable,
+			m.toProduct(product({ designable: true, customizable: true })).customizable,
+			m.toProduct(product({ designable: false, customizable: false })).customizable,
+			m.toProduct(product({ designable: true })).customizable,
+			m.toProduct(product()).customizable,
+		],
+		[true, true, false, true, undefined],
+	)
 })
 
 test('a checkout carries where the shopper came from, as the storefront recorded it, and nothing stale', async () => {
