@@ -638,6 +638,8 @@ test('every service the storefront imports by name is exported', () => {
 		'showcaseService',
 		'GoogleReviewService',
 		'customizerService',
+		'product3dService',
+		'Product3dService',
 		'CustomizerService',
 		'orderFileService',
 		'OrderFileService',
@@ -3731,6 +3733,95 @@ test('a product with no editor is null, and with the plugin off no product is as
 		m.clearStoreCache()
 		const unread = new m.CustomizerService(customizerEngine(refused(503), { 'GET /x/customizer/products/41': customizerSetup }))
 		assert.equal((await unread.setup(41)).productId, '41', 'a plugin list that could not be read hides nothing')
+	})
+})
+
+const product3dOn = [{ key: 'product-3d', title: '3D and 360° view', settings: {} }]
+const product3dViews = {
+	product_id: 12,
+	views: [
+		{
+			variant_id: null,
+			kind: 'model',
+			model: {
+				url: '/media/stores/s1/ring.glb',
+				mime: 'model/gltf-binary',
+				size_bytes: 39924,
+				size_mm: { x: 20.4, y: 20.4, z: 2.4 },
+				anchors: [{ name: 'inside', position: [0, 0, 0], normal: [0, 0, 1] }],
+			},
+			poster: { url: '/media/stores/s1/poster.png', alt: '' },
+		},
+		{ variant_id: 34, kind: 'spin', frames: [{ url: '/media/stores/s1/1.jpg', alt: 'Front' }, { url: '/media/stores/s1/2.jpg', alt: '' }], poster: null },
+		{ variant_id: 35, kind: 'hologram', poster: null },
+	],
+}
+
+test("a product's 3D and 360° views arrive camelCased, every address through the proxy", async () => {
+	await withProxy(async () => {
+		const seen = []
+		const svc = new m.Product3dService(customizerEngine(product3dOn, { 'GET /x/product-3d/products/slug/gold%20ring': product3dViews }, seen))
+		assert.deepEqual(await svc.bySlug('gold ring'), {
+			productId: '12',
+			views: [
+				{
+					variantId: null,
+					kind: 'model',
+					model: {
+						url: '/engine/media/stores/s1/ring.glb',
+						mime: 'model/gltf-binary',
+						sizeBytes: 39924,
+						sizeMm: { x: 20.4, y: 20.4, z: 2.4 },
+						anchors: [{ name: 'inside', position: [0, 0, 0], normal: [0, 0, 1] }],
+					},
+					frames: [],
+					poster: { url: '/engine/media/stores/s1/poster.png', alt: '' },
+				},
+				{
+					variantId: '34',
+					kind: 'spin',
+					model: null,
+					frames: [
+						{ url: '/engine/media/stores/s1/1.jpg', alt: 'Front' },
+						{ url: '/engine/media/stores/s1/2.jpg', alt: '' },
+					],
+					poster: null,
+				},
+			],
+		})
+		assert.deepEqual(seen.map(([route]) => route), ['GET /api/plugins', 'GET /x/product-3d/products/slug/gold%20ring'])
+
+		m.clearStoreCache()
+		const bare = { ...product3dViews.views[0], model: { url: '/media/a.glb', mime: 'model/gltf-binary', size_bytes: 1 } }
+		const plain = new m.Product3dService(customizerEngine(product3dOn, { 'GET /x/product-3d/products/12': { product_id: 12, views: [bare] } }))
+		const model = (await plain.byId(12)).views[0].model
+		assert.equal(model.sizeMm, null, 'a file with no size gives none')
+		assert.deepEqual(model.anchors, [])
+	})
+})
+
+test('a product with no view is null, and with the plugin off no product is asked about', async () => {
+	await withProxy(async () => {
+		const seen = []
+		const missing = new m.Product3dService(customizerEngine(product3dOn, {}, seen))
+		assert.equal(await missing.bySlug('plain-ring'), null, "the engine's 404 is no view")
+		assert.deepEqual(seen.map(([route]) => route), ['GET /api/plugins', 'GET /x/product-3d/products/slug/plain-ring'])
+
+		m.clearStoreCache()
+		const broken = new m.Product3dService(customizerEngine(product3dOn, { 'GET /x/product-3d/products/12': refused(500) }))
+		assert.equal(await broken.byId(12), null, 'the page draws its photos')
+
+		m.clearStoreCache()
+		const asked = []
+		const off = new m.Product3dService(customizerEngine([], { 'GET /x/product-3d/products/12': product3dViews }, asked))
+		assert.equal(await off.byId(12), null)
+		assert.deepEqual(asked.map(([route]) => route), ['GET /api/plugins'])
+
+		m.clearStoreCache()
+		const unknown = new m.Product3dService(
+			customizerEngine(product3dOn, { 'GET /x/product-3d/products/12': { product_id: 12, views: [product3dViews.views[2]] } }),
+		)
+		assert.equal(await unknown.byId(12), null, 'only kinds this connector knows are drawn')
 	})
 })
 
